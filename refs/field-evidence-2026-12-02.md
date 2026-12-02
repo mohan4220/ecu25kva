@@ -176,3 +176,97 @@ J1939. Neither trace has a 29-bit frame, so the source address (234 or 0)
 and what the DSE sends remain open. These traces were taken on the
 diagnostic CAN. For J1939 the tool must be on the DSE's CAN (pins 55/77)
 at 250 kbit/s.
+
+---
+
+## 6. Third trace: the old ECU being reprogrammed (19-11-2025 11:56:29)
+
+Pasted by the owner on 2 December. It is **not kept verbatim** here
+(749 frames of mostly zeros). The owner's original `.trc` can be copied
+into `refs/` if the raw frames are wanted.
+
+It starts about 26 minutes before trace 1. Its window runs from offset
+192460 ms to 192646 ms, so it covers about 0.19 s, and it begins in the
+middle of a transfer.
+
+### 6.1 What it is
+
+A **flash download** to the old ECU, UDS **0x36 TransferData**:
+
+| Frames | Meaning |
+|---|---|
+| `07E0  1F FD 36 37 ...` | First frame, length **0xFFD = 4093 bytes**: TransferData, block counter 0x37 |
+| `07E8  30 00 00` | The ECU's flow control: block size 0, STmin 0 (send everything, no gap) |
+| `07E0  21 ... 2F, 20 ...` | 584 consecutive frames carrying the block |
+| `07E8  02 76 36` / `02 76 37` | The ECU's positive answer to blocks 0x36 and 0x37, about 1.5 ms after each block's last frame |
+| `07E0  1F FD 36 38 ...` | The next block, 0x38, about 49 ms later |
+
+So on 19 Nov 2025, at about 11:56, a tester was **writing software or
+calibration into the ECU**. 26 minutes later (trace 1) the tester:
+- read the software ID (`P2232_KCPCB V4.6.0`);
+- read the fault memory;
+- cleared it.
+
+Then the engine was run (trace 2). The likely reading: a reflash, then a
+check and a test run. This is an inference from the order and the times.
+
+### 6.2 What it shows about the bus
+
+- The tester sends one 8-byte frame about every **0.12-0.15 ms**. A
+  standard-ID 8-byte frame is about 110-130 bits, so that spacing needs
+  **1 Mbit/s**; at 500 kbit/s one frame alone takes about 0.25 ms. The
+  diagnostic CAN these three traces were taken on therefore runs at
+  **1 Mbit/s**.
+- That is what our service link already assumes for Bosch's second CAN,
+  pins 87/86 (`docs/firmware.md`: CAN channel 2, `0x7E0` / `0x7E8`,
+  1000 kbit/s). It is also why there is no J1939 in these traces: J1939
+  is the other bus (pins 55/77, 250 kbit/s, to the DSE).
+- **Reprogramming:** 4093-byte TransferData blocks, block size 0, STmin 0.
+  The request download (0x34) and transfer exit (0x37) are outside this
+  window.
+
+### 6.3 The data being written
+
+Most of the window is zeros. The non-zero parts look like **calibration
+tables**:
+- a count, then a rising axis of 16-bit values:
+  - 20 points: 600, 1800, 2400 ... 11600;
+  - 20 points: 50, 150, 200 ... 1200;
+  - 32 points: 600 ... 1070;
+  - 20 points: 750 ... 1050;
+- curves of 20 or 32 values all equal to **0x2000** (8192). That is 1.0
+  in a common fixed-point format, so these are neutral correction
+  factors;
+- **temperature axes in 0.1 K**: 2431 = −30 °C, 2531 = −20 °C, ...,
+  3631-3651 = 90-92 °C, and a 20-point axis from −30 °C to +135 °C.
+
+Which maps these are (names, units, what they feed) is not in the data,
+so none of it is used. It is Bosch's or KOEL's calibration, and it
+belongs to them.
+
+### 6.4 Which machine
+
+No identifier is inside this window. The same day and the order of the
+three traces suggest the same ECU as traces 1 and 2. Not confirmed.
+
+## 7. The three traces together
+
+| | Trace 3 (11:56) | Trace 1 (12:22) | Trace 2 (12:52) |
+|---|---|---|---|
+| Engine | Stopped | Stopped | **Running, 1500 rpm** |
+| What happens | Reflash (0x36) | Read IDs and faults; clear faults | Read values; faults read |
+| Faults | — | P0562, P2265 (stored), then cleared | **P0487, P0406 (EGR), active** |
+| Bus | Diagnostic CAN, 1 Mbit/s, 11-bit | same | same |
+
+**Settled by them:**
+- the old ECU's diagnostic and reprogramming interface (`0x7E0` /
+  `0x7E8`, ISO-TP, 1 Mbit/s, `0xAA` padding, 0x19 / 0x14 / 0x22 / 0x36);
+- and, if they are the 25 kVA set:
+  - the running battery (13.8-14.1 V);
+  - the no-load rail (about 850 bar);
+  - the engine hours then (23.6 h).
+
+**Not settled:**
+- J1939: the source address and what the DSE sends;
+- which machine;
+- why the EGR codes were active.
