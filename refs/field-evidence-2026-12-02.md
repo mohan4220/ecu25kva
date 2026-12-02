@@ -202,7 +202,8 @@ A **flash download** to the old ECU, UDS **0x36 TransferData**:
 | `07E0  1F FD 36 38 ...` | The next block, 0x38, about 49 ms later |
 
 So on 19 Nov 2025, at about 11:56, a tester was **writing software or
-calibration into the ECU**. 26 minutes later (trace 1) the tester:
+calibration into the ECU**. **Confirmed by the owner (2 Dec 2026): this
+trace is the ECU being flashed.** 26 minutes later (trace 1) the tester:
 - read the software ID (`P2232_KCPCB V4.6.0`);
 - read the fault memory;
 - cleared it.
@@ -270,3 +271,25 @@ three traces suggest the same ECU as traces 1 and 2. Not confirmed.
 - J1939: the source address and what the DSE sends;
 - which machine;
 - why the EGR codes were active.
+
+## 8. Owner's confirmation (2 December 2026)
+
+The owner: "The last one i have uploaded is the Flashed state to the ecu."
+
+- **Trace 3 is the old ECU being flashed.** The order is now established:
+  1. flash (trace 3);
+  2. check the software and the fault memory, clear the faults (trace 1);
+  3. run the engine (trace 2).
+- **Traces 1 and 2 therefore show the ECU after the flash.** That
+  software is `P2232_KCPCB V4.6.0`.
+- **The EGR codes (P0487, P0406) first appear after the flash** and the
+  clear. Two explanations fit, and the traces cannot tell them apart:
+  - the new software or calibration diagnoses the EGR, where the old one
+    did not, or did so differently;
+  - the EGR valve or its connector was disconnected on that run.
+
+  Worth asking whoever did the flash.
+- **Still open:**
+  - which genset this was (the engine hours, 23.6 h then, can confirm
+    it);
+  - the J1939 bus.
