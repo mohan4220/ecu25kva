@@ -313,3 +313,34 @@ services".
     faults) or `F181`, which KOEL's tester uses (§4);
   - our bootloader's transfer has not been checked against the old ECU's
     (4093-byte blocks, BS 0, STmin 0, §6.1).
+
+## 10. The J1939 bus, confirmed (2 December 2026)
+
+The owner: "baudrate 250kbps for inter ecu communications and OBD
+services".
+
+- **The inter-ECU bus (the ECU and the DSE) runs at 250 kbit/s**, on pins
+  55/77 by Bosch's drawing. That is what our ECU does (CAN channel 1,
+  J1939, 250 kbit/s). No change.
+- **"OBD services" run on the same 250 kbit/s bus.** This is new. Our ECU
+  answers there only:
+  - it sends EEC1, ET1, EFL/P1, IC1, HOURS and DM1;
+  - it answers requests for DM2, DM4 and HOURS;
+  - it clears on DM3.
+
+  Not answered today:
+  - **OBD over ISO 15765-4** (11-bit `0x7DF` / `0x7E0` → `0x7E8`, OBD
+    modes 01-0A);
+  - **J1939's OBD messages** beyond DM1-DM4, for example:
+    - DM5 (OBD readiness);
+    - DM6 (pending codes);
+    - DM11 (clear active codes);
+    - DM12 (emissions-related active codes);
+    - DM19 (calibration ID);
+    - DM20 (monitor performance).
+  - **a J1939-21 NACK** to a request for something we do not support.
+    The standard asks for one when the request is sent to our address.
+- **Which OBD the set uses is not stated.** A recording on 55/77 with a
+  scan tool connected would show it, as would the code sheet:
+  - 29-bit `18EA00xx` requests means J1939;
+  - 11-bit `0x7DF` means ISO 15765-4.
