@@ -103,3 +103,76 @@ requested) and no engine hours.
 5. **Nothing for J1939:** gap 1 (source address 234 or 0) and gap 3 (what
    the DSE sends) stay open until a trace from the DSE's CAN (pins 55/77,
    250 kbit/s, 29-bit frames) or the code sheet arrives.
+
+---
+
+## 5. Second trace: the same ECU, engine running (19-11-2025 12:52:11)
+
+Kept verbatim in `can-trace-2025-11-19b.trc`. It has 116 frames over
+about 11 s, again only `0x7E0` / `0x7E8` UDS, with no J1939. It starts
+about 25 minutes after the first trace ended.
+
+- **The same ECU:** the same software, `P2232_KCPCB V4.6.0`.
+- **The engine is running:** the values that were 0 or near 0 in the
+  first trace now move.
+
+### 5.1 The measurement identifiers, stopped and running
+
+| DID | Stopped (trace 1) | Running (trace 2) | A reading that fits (inference only) |
+|---|---|---|---|
+| `1059` | 0 | 3001-3003 | **Engine speed, 0.5 rpm per bit: 1500.5-1501.5 rpm** |
+| `10A1` | 18-34 | 8458-8518 | **Rail pressure, 0.1 bar per bit: 1.8-3.4 bar stopped, 846-852 bar running** |
+| `1095` | 0 | 6495-6552 | Unknown. 0 when stopped, about 6500 when running. At 0.001 mg per bit it would be 6.5 mg per stroke, the lowest fuel point in the old ECU's 14 Oct recording. Not confirmed |
+| `100D` | 602 | 691-705 | **Battery, 20 mV per bit: 12.04 V stopped, 13.82-14.10 V running (charging)** |
+| `1028` | 2949 | 2992-3004 | A temperature, 0.1 K per bit: 21.8 °C stopped, 26.1-27.3 °C and rising about 1 minute after a start (coolant, intake air or fuel) |
+| `102B` | 951 | 951 | Barometric pressure, 95.1 kPa |
+| `0074` | 85052 / 527 | 85119 to 85127 / 594 to 602 | **Two running-time counters in seconds.** Both rise about 1 per second while running and not while stopped. Between the traces they rose by 67, so the engine had been running about 67 s when trace 2 began. The first reads **85127 s = 23.6 hours** |
+
+These scalings fit how a Bosch ECU usually stores such values, and they
+make physical sense together:
+- 1500 rpm on a genset;
+- a rail near the old ECU's lowest setpoint (827-838 bar);
+- 14 V with the alternator charging;
+- 12 V stopped.
+
+They are still inferences. Bosch's documentation of these identifiers
+would confirm them.
+
+### 5.2 Fault memory while running: UDS 0x19 02, at 2.1 s, 7.8 s and 10.9 s
+
+`59 02 FF | 04 87 05 AF | 04 06 00 AF`
+
+| DTC | As an SAE code | Failure-type byte | Status `AF` |
+|---|---|---|---|
+| `04 87 05` | **P0487**, EGR throttle / valve position control circuit | 05 | **failing now**, failed this cycle, pending, confirmed, warning lamp requested |
+| `04 06 00` | **P0406**, EGR position sensor A circuit high | 00 | the same: **failing now** |
+
+The two codes in trace 1 (P0562, P2265) were cleared at 12:27 and did not
+return. **Both EGR codes are active while the engine runs:**
+- "position sensor high" is what an EGR position potentiometer that is
+  disconnected or open reads;
+- the control-circuit code goes with it.
+
+Was the EGR valve, or its connector, disconnected on this set on 19
+November 2025?
+
+### 5.3 What it gives us, if it is our set
+
+1. **The running battery voltage: about 13.8-14.1 V**, not the 13.5 V
+   assumed. That is the owner's question of 26 Nov, answered for this
+   set, once the set is confirmed.
+2. **Engine hours: about 23.6 h** on 19 Nov 2025. If the 25 kVA set's DSE
+   showed about 24 hours then (or the same number plus its hours since),
+   this trace is the 25 kVA set's ECU. That is the check the owner can
+   make.
+3. **Rail at no load, 1500 rpm: about 846-852 bar.** Our rail table gives
+   827 bar at 6.5 mg. Close; within the rail loop's deviation band.
+4. **The old ECU raises EGR faults as P-codes over UDS**, the same kind
+   our 2791/x diagnoses describe in J1939.
+
+### 5.4 Still not answered
+
+J1939. Neither trace has a 29-bit frame, so the source address (234 or 0)
+and what the DSE sends remain open. These traces were taken on the
+diagnostic CAN. For J1939 the tool must be on the DSE's CAN (pins 55/77)
+at 250 kbit/s.
