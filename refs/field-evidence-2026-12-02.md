@@ -319,8 +319,9 @@ services".
 The owner: "baudrate 250kbps for inter ecu communications and OBD
 services".
 
-- **The inter-ECU bus (the ECU and the DSE) runs at 250 kbit/s**, on pins
-  55/77 by Bosch's drawing. That is what our ECU does (CAN channel 1,
+- **The inter-ECU bus (the ECU and the DSE) runs at 250 kbit/s on pins
+  55/77**: confirmed by the owner ("baud rate 250kbps, inter ECU
+  communication and OBD services for PIN 55,77"), as Bosch's drawing has it. That is what our ECU does (CAN channel 1,
   J1939, 250 kbit/s). No change.
 - **"OBD services" run on the same 250 kbit/s bus.** This is new. Our ECU
   answers there only:
