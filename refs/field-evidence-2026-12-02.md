@@ -293,3 +293,23 @@ The owner: "The last one i have uploaded is the Flashed state to the ecu."
   - which genset this was (the engine hours, 23.6 h then, can confirm
     it);
   - the J1939 bus.
+
+## 9. The diagnostic bus, confirmed (2 December 2026)
+
+The owner: "pin 87,86 baudrate 1000kbps, used for flashing and UDS
+services".
+
+- **Pins 87/86, 1 Mbit/s, are the old ECU's flashing and UDS bus.** This
+  confirms the 1 Mbit/s measured from the frame spacing (§6.2). It also
+  confirms the bus as pins 87/86, which §6.2 could only infer. The three
+  traces were taken on it.
+- It is what our ECU already does: CAN channel 2 on 87/86 at 1 Mbit/s,
+  `0x7E0` / `0x7E8`, for the service tool and the bootloader
+  (`docs/firmware.md`). No change.
+- The J1939 bus to the DSE is the other pair, **55/77** (Bosch's drawing,
+  250 kbit/s). So a J1939 recording has to be taken on 55/77.
+- **Still open on this bus:**
+  - our ECU does not yet answer UDS `0x19` / `0x14` (read and clear
+    faults) or `F181`, which KOEL's tester uses (§4);
+  - our bootloader's transfer has not been checked against the old ECU's
+    (4093-byte blocks, BS 0, STmin 0, §6.1).
