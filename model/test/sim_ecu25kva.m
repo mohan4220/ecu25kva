@@ -20,6 +20,17 @@ fails = 0; n = 0;
     function s = ternary(ok), if ok, s = 'ok'; else, s = 'FAIL'; end, end
 run_t = rpm.Time(find(mode.Data == 3, 1));
 check('reaches RUN (s)', ~isempty(run_t) && run_t < 3, run_t);
+% the DSE cranks: from the ignition until our EEC1 reads its 600 rpm crank
+% disconnect, then not again (refs/field-evidence-2026-09-18.md, page 15)
+st = g('starter');
+t_on = st.Time(find(st.Data ~= 0, 1));
+t_rel = st.Time(find(st.Time > t_on & st.Data == 0, 1));
+t600 = rpm.Time(find(rpm.Data >= 600, 1));
+check('DSE cranks from the ignition at 0.5 s (s)', ~isempty(t_on) && abs(t_on - 0.5) < 0.002, t_on);
+check('DSE crank disconnect: off within 25 ms of the engine passing 600 rpm, as EEC1 reports it (s)', ...
+      ~isempty(t_rel) && t_rel >= t600 && t_rel - t600 <= 0.025, t_rel - t600);
+check('the DSE does not crank again while the ignition stays on', ~any(st.Data(st.Time > t_rel)), ...
+      double(any(st.Data(st.Time > t_rel))));
 check('speed at 7.5 s, 1500 +/- 15 rpm', abs(mean_in(rpm, 7.4, 7.5) - 1500) < 15, mean_in(rpm, 7.4, 7.5));
 pk = max(double(rpm.Data(rpm.Time < 8)));
 check('start overshoot under 1600 rpm', pk < 1600, pk);

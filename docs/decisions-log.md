@@ -2833,6 +2833,66 @@ hold currents are still U5.
 
 ---
 
+## 45. The DSE4522's ECU-related settings, audited (3 December)
+
+The owner: "in the DSE4522 did you take the values related to ecu", then
+"yes go ahead". This re-reads the set's own configuration
+(`refs/GP3.314.01.0.PR-DSE4522-config.pdf`, recorded in
+`refs/field-evidence-2026-09-18.md`) against the ECU.
+
+**Already used:**
+- the source address 234 (still to confirm: it may be the DSE's own);
+- oil, coolant and coolant level read from the ECU (EFL/P1, ET1);
+- Protect → shutdown, and amber or red → warning;
+- ECU Data Fail → shutdown (we send in every state);
+- overspeed 1710 rpm and 56 Hz (ours 1650);
+- underspeed 1310 rpm and 45 Hz (ours 1350);
+- battery 15.0 / 9.5 V, 10 s (§35);
+- coolant alarms 150 / 200 °C, so the ECU protects (§35);
+- low oil 99 kPa, the DSE's.
+
+**Added: the DSE's crank disconnect, in Simulate.**
+- **Before.** The top model's starter came from a sequencer inside
+  MODEL (simulation only), released at RUN (400 rpm).
+- **Now.** A `DSE_crank` block plays the panel. It cranks from the
+  ignition until the engine speed it reads **in our EEC1** reaches its
+  crank-disconnect **600 rpm** (configuration page 15). It does not crank
+  again until the ignition is cycled.
+- **Left out.** Its other disconnect source, generator frequency 15 Hz
+  (450 rpm), needs the alternator excited. Without it, 600 rpm is the
+  later and harder case.
+- **What it checks.** That our EEC1 speed is good enough for the panel
+  to stop cranking: a frame every 20 ms, from the start.
+- **Simulate: 47 checks.** New:
+  - the DSE cranks from the ignition;
+  - it disconnects within 25 ms of the engine passing 600 rpm, as EEC1
+    reports it;
+  - it does not crank again.
+
+**Corrected: engine hours.** "Module to Record Engine Hours = Yes": the
+DSE counts its own hours, so the hours the panel shows do not depend on
+the ECU. Carrying the old ECU's hours over at installation (suggested 3
+Dec) matters only for the ECU's own records, not the set's service
+history.
+
+**Not used yet, and why:**
+1. **"Disable ECM Speed Control = No".** The DSE may send speed commands
+   (TSC1). The ECU ignores them. The code sheet or a 55/77 recording will
+   show whether it does.
+2. **"Check Oil Pressure Prior to Starting = Yes".** The DSE reads our
+   oil value before cranking. We send it with the engine stopped. With
+   the oil sensor faulted we send "not available": what the DSE does
+   then is unknown.
+3. **Exhaust temperature trip, 650 °C.** There is no exhaust sensor on
+   the pinout, so the DSE gets none. Probably harmless; unconfirmed.
+4. **Pre-heat / post-heat at 50 °C (U14).** Most likely the DSE's.
+5. **The engine profile `[Development] KOEL 4R4K6KSL90 CRS-878`.** It sets
+   what the DSE decodes and sends; its contents are not in the printout.
+6. **The DSE's crank time limits and attempts.** Not in the printout's
+   pages read here. Simulate's DSE cranks for as long as needed.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

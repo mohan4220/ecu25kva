@@ -44,7 +44,7 @@ There are three loops, one inside the other.
 ```
  t = 0     battery 13.5 V (assumed), coolant 85 degC, everything off
  t = 0.5 s ignition ON
-           starter turns until the ECU reports RUN (about 2 s)
+           the DSE cranks until our EEC1 reports 600 rpm (its crank disconnect)
  t = 8 s   20 kW load switched on
  t = 16 s  stop switch (pin 25) pressed
  t = 20 s  simulation ends (engine coasting below 300 rpm)
@@ -54,7 +54,7 @@ There are three loops, one inside the other.
 protection (low battery, coolant level, overheating, Protect, the DSE
 dropping the ignition); a run with the metering current reading lost and
 the 100 V boost rail at 110 V; and a run with the crank signal lost. It
-checks 44 results across the four.
+checks 47 results across the four.
 
 **About 13.5 V.** The battery is a 12 V battery. 13.5 V is an assumption,
 not a measurement: the usual voltage of a 12 V lead-acid battery while
@@ -252,7 +252,7 @@ the metering current loop.
 |---|---|---|---|
 | `fuel_mg` -> `soi_deg`, `dur_us` | Fuel, injection start and length | PLANT | Injector pins 03/05 + 73/29/07 |
 | `duty` | Metering valve PWM | PLANT | Pin 88 |
-| `starter` | Starter request, **simulation only** (a sequencer in MODEL, so the plant can crank) | PLANT | None: the DSE4522 drives the starter; the ECU has no starter output |
+| `starter` | Starter request, **simulation only** (a sequencer in MODEL), **not used**: the top model's `DSE_crank` block cranks the plant until EEC1 reads 600 rpm (decisions log 45) | Terminated | None: the DSE4522 drives the starter; the ECU has no starter output |
 | `egr_duty`, `egr_off` | EGR bridge | Logged | Pins 59/81 |
 | `relay`, `afterrun` | Main relay | Logged | Pin 50 |
 | `boost_dis` | Stop the 100 V boost | Logged | Boost DIS/EN |
@@ -261,7 +261,7 @@ the metering current loop.
 
 ### 3.3 Plant (PLANT) inputs and outputs
 
-- **Inputs:** `fuel_mg`, `duty`, `starter` from the controller; `load_kw`,
+- **Inputs:** `fuel_mg` and `duty` from the controller; `starter` from the DSE block (cranking until our EEC1 reads 600 rpm); `load_kw`,
   `v_bat`, `clt_degc`, `r_coil` from the scenario.
 - **Outputs:** `rpm`, `v_sens`, `v_5v`, `rail_bar`, `i_mu`, `v_bts`,
   `cyl_edge`, back into the controller.

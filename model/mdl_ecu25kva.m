@@ -14,7 +14,8 @@ function mdl_ecu25kva(P)
 %   PLANT     simulation only: the engine and generator (mean value, the
 %             constants of firmware/sim/engine.py), the fuel rail, and
 %             the sensor voltages they produce.
-%   SCENARIO  ignition at 0.5 s, the starter until RUN, 20 kW at 8 s, the
+%   SCENARIO  ignition at 0.5 s, the DSE's starter until its crank
+%             disconnect (600 rpm in our EEC1), 20 kW at 8 s, the
 %             stop switch (pin 25) at 16 s. The battery voltage, the
 %             coolant temperature, the 100 V boost rail and the coolant
 %             level switch (pin 43) are profiles, flat by default
@@ -130,7 +131,30 @@ mb.l(m, 'i_egr/1', pi_('MODEL', 'i_egr')); mb.l(m, 'wif/1', pi_('MODEL', 'wif'))
 mb.l(m, 'v_bat/1', pi_('MODEL', 'v_bat')); mb.l(m, po('PLANT', 'i_mu'), pi_('MODEL', 'i_mu'));
 mb.l(m, po('MODEL', 'fuel_mg'), pi_('PLANT', 'fuel_mg'));
 mb.l(m, 'load_kw/1', pi_('PLANT', 'load_kw'));
-mb.l(m, po('MODEL', 'starter'), pi_('PLANT', 'starter'));
+% DSE: the panel cranks, not the ECU. From the start (the ignition here)
+% until the engine speed it reads in our EEC1 reaches its crank-disconnect
+% 600 rpm (refs/field-evidence-2026-09-18.md, page 15), then not again
+% until the ignition is cycled. Its other disconnect source, generator
+% frequency 15 Hz (450 rpm), needs the alternator excited, so it is left
+% out: 600 rpm is the later, the harder case. MODEL's own starter request
+% (the sequencer's, simulation only) is no longer used.
+DSE_CRANK_DISC_RPM = 600;      % the DSE4522's setting, not the ECU's: not in the C
+dse = sprintf([ ...
+ 'function [starter, disc] = crank(ign, eec1, disc_z)\n' ...
+ '%%#codegen\n' ...
+ 'rpm = (double(eec1(4)) + 256 * double(eec1(5))) * 0.125;\n' ...
+ 'disc = disc_z;\n' ...
+ 'if ign == 0\n' ...
+ '    disc = uint8(0);\n' ...
+ 'elseif rpm >= %s\n' ...
+ '    disc = uint8(1);\n' ...
+ 'end\n' ...
+ 'starter = uint8(ign ~= 0 && disc == 0);\n'], mb.num(DSE_CRANK_DISC_RPM));
+mfun(m, 'DSE_crank', dse, containers.Map({'ign', 'eec1', 'disc_z', 'starter', 'disc'}, {U8, U8, U8, U8, U8}));
+mb.b(m, 'dse_disc_z', 'simulink/Discrete/Unit Delay', 'InitialCondition', '0', 'SampleTime', '0.001');
+mb.l(m, 'ign_dse/1', 'DSE_crank/1'); mb.l(m, po('MODEL', 'eec1'), 'DSE_crank/2');
+mb.l(m, 'dse_disc_z/1', 'DSE_crank/3'); mb.l(m, 'DSE_crank/2', 'dse_disc_z/1');
+mb.l(m, 'DSE_crank/1', pi_('PLANT', 'starter'));
 mb.l(m, po('MODEL', 'duty'), pi_('PLANT', 'duty'));
 
 % ======================================================= logging
@@ -142,16 +166,15 @@ for n = {'mode', 'fuel_mg', 'duty', 'set_bar', 'gov_set', 'relay', 'afterrun', '
 end
 logs{strcmp(logs(:, 1), 'rail_bar'), 1} = 'rail_true';      % the plant's; the ECU's is measured
 logs(end + 1, :) = {'rail_bar', po('MODEL', 'rail_bar')};
+logs(end + 1, :) = {'starter', 'DSE_crank/1'};               % the DSE's, not the ECU's
 for i = 1:size(logs, 1)
     add_block('simulink/Sinks/To Workspace', [m '/log_' logs{i, 1}], 'VariableName', logs{i, 1}, ...
         'SaveFormat', 'Timeseries', 'SampleTime', '0.001');
     mb.l(m, logs{i, 2}, ['log_' logs{i, 1} '/1']);
 end
-for n = {'fmi', 'starter'}
-    if ~any(strcmp(logs(:, 1), n{1}))
-        add_block('simulink/Sinks/Terminator', [m '/t_' n{1}]);
-        mb.l(m, po('MODEL', n{1}), ['t_' n{1} '/1']);
-    end
+for n = {'fmi', 'starter'}                                  % MODEL's, unused at the top
+    add_block('simulink/Sinks/Terminator', [m '/t_' n{1}]);
+    mb.l(m, po('MODEL', n{1}), ['t_' n{1} '/1']);
 end
 set_param(m, 'Description', ['The 25 kVA ECU: PROJECT buttons, TRIGGERS, MODEL (the component ' ...
     'models the flashed code is generated from), PLANT and SCENARIO (simulation only).']);
