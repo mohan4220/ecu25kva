@@ -22,13 +22,15 @@ typedef struct {
     int broken_sense, stuck_high;
     int bank_seen;                    /* the high side that fired: 0 A, 1 B */
     double r;                         /* coil resistance, ohm (0 = the nominal 0.5) */
+    double dead_after;                /* the sense reads 0 from this time, us (0 = never) */
+    double boost_us;                  /* time with a boost high side on and the coil driven, us */
 } coil_t;
 
-static double sense(const coil_t *c, uint8_t gates)
+static double sense(const coil_t *c, uint8_t gates, double t)
 {
     if (c->stuck_high)
         return 30.0;
-    if (c->broken_sense)
+    if (c->broken_sense || (c->dead_after > 0 && t >= c->dead_after))
         return 0.0;
     return (gates & (G_LS1 | G_LS2 | G_LS3)) ? c->i : 0.0;
 }
@@ -56,6 +58,8 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
             c->t_off = (uint32_t)t;
         prev = g;
         int ls = (g & (G_LS1 | G_LS2 | G_LS3)) != 0;
+        if (ls && (g & (G_HS_A | G_HS_B)))
+            c->boost_us += dt * 1e6;
         double v;
         if (!ls)
             v = c->i > 0 ? -100.7 : 0;                 /* recirculation into the boost rail */
@@ -78,7 +82,7 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
         }
         if (t >= next_adc) {
             next_adc += 0.45;
-            double a = sense(c, g);
+            double a = sense(c, g, t);
             uint16_t cnt = (uint16_t)(a / A_PER_V_INJ / VDDA_NOM * 4095.0);
             if (s->active >= 0 && cnt >= s->c_over)
                 inj_over(s);
@@ -200,14 +204,69 @@ int main(void)
     run(&s, &c, 0, 3000, 1700, 2450); /* is judged from 1.7 ms */
     CHECK(c.hold_min > INJ_HOLD_LO_A - 0.5 && c.hold_max < INJ_HOLD_HI_A + 0.5 && s.n_hold_short == 0,
           "0.2 ohm hold %.2f..%.2f A, short %u", c.hold_min, c.hold_max, s.n_hold_short);
+    CHECK(s.n_assist == 0, "0.2 ohm: no boost in the hold (assist %u)", s.n_assist);
+
+    /* 13. boost-assisted hold (decisions log 44). 2.0 ohm, the top of the
+     * owner's rating at 20 C: the battery alone reaches 6.75 A, short of
+     * the 9 A band. The first injection finds it out after
+     * INJ_HOLD_SHORT_US and switches the bank to assisted hold; the next
+     * one holds in the band from the start, inside the boost budget. */
+    fresh(&s, &c);
+    c.r = 2.0;
+    inj_command(&s, 0, 1000, 1500);
+    run(&s, &c, 0, 3000, 0, 0);
+    CHECK(s.n_hold_short == 1 && s.n_assist == 1 && s.assist[0] == 1 && s.assist[1] == 0,
+          "2.0 ohm: found short %u, assisted %u, bank A %u, bank B %u",
+          s.n_hold_short, s.n_assist, s.assist[0], s.assist[1]);
+    CHECK(s.n_done == 1 && s.n_over == 0 && s.n_assist_timeout == 0, "2.0 ohm: first ran to its end");
+    c.i_max = 0; c.hold_min = 1e9; c.hold_max = 0; c.boost_us = 0;
+    uint32_t cap0 = s.n_assist_capped;  /* the first, 1.5 ms long, may use up its budget */
+    inj_command(&s, 2, 4000, 800);    /* cylinder 3, bank A too: a no-load pulse */
+    run(&s, &c, 3000, 6000, 4150, 4790);
+    CHECK(c.hold_min > INJ_HOLD_LO_A - 0.5 && c.hold_max < INJ_HOLD_HI_A + 0.5,
+          "2.0 ohm assisted hold %.2f..%.2f A", c.hold_min, c.hold_max);
+    CHECK(s.n_hold_short == 1 && s.n_assist == 2 && s.n_assist_capped == cap0,
+          "2.0 ohm second: short %u (no new search), assisted %u, capped %u",
+          s.n_hold_short, s.n_assist, s.n_assist_capped - cap0);
+    CHECK(s.assist_us <= INJ_ASSIST_MAX_US, "2.0 ohm: %u us of boost in the hold", s.assist_us);
+    CHECK(c.t_off >= 4800 && c.t_off <= 4801 && c.i < 0.01, "2.0 ohm second: off at %u", c.t_off);
+
+    /* 14. bank B is not assisted because bank A is */
+    inj_command(&s, 1, 7000, 800);
+    run(&s, &c, 6000, 9000, 0, 0);
+    CHECK(s.assist[1] == 1 && s.n_hold_short == 2, "2.0 ohm bank B found on its own (short %u)", s.n_hold_short);
+
+    /* 15. 2.83 ohm (2.0 at 20 C, hot): more than the budget can hold for
+     * 1.5 ms. The boost stops at INJ_ASSIST_MAX_US, counted; the
+     * injection still ends on time and nothing trips. */
     fresh(&s, &c);
     c.r = 2.83;
     inj_command(&s, 0, 1000, 1500);
-    run(&s, &c, 0, 3000, 1400, 2450);
-    CHECK(s.n_peak_timeout == 0 && s.n_done == 1, "2.83 ohm: peak reached (timeout %u)", s.n_peak_timeout);
-    CHECK(s.n_hold_short == 1 && c.hold_max < INJ_HOLD_LO_A, "2.83 ohm: hold %.2f A max, short %u",
-          c.hold_max, s.n_hold_short);
+    run(&s, &c, 0, 3000, 0, 0);
+    c.boost_us = 0;
+    inj_command(&s, 0, 4000, 1500);
+    run(&s, &c, 3000, 6000, 0, 0);
+    CHECK(s.n_assist_capped >= 1 && s.assist_us >= INJ_ASSIST_MAX_US && s.assist_us <= INJ_ASSIST_MAX_US + 2,
+          "2.83 ohm: capped %u at %u us of boost", s.n_assist_capped, s.assist_us);
+    CHECK(s.n_done == 2 && s.n_over == 0 && s.n_peak_timeout == 0 && s.n_assist_timeout == 0,
+          "2.83 ohm: done %u over %u", s.n_done, s.n_over);
+    CHECK(c.boost_us < 60.0 + INJ_ASSIST_MAX_US + 5.0, "2.83 ohm: boost on %.1f us in all (peak + budget)", c.boost_us);
+    CHECK(c.t_off >= 5500 && c.t_off <= 5501, "2.83 ohm: off at %u", c.t_off);
 
-    printf(fails ? "%d FAILED\n" : "inj: 12 cases pass\n", fails);
+    /* 16. the sense dies during an assisted hold: the top-up never sees
+     * HI, so it ends at INJ_ASSIST_ON_MAX_US, not with 100 V held on */
+    fresh(&s, &c);
+    c.r = 2.0;
+    inj_command(&s, 0, 1000, 1500);
+    run(&s, &c, 0, 3000, 0, 0);
+    c.dead_after = 4120;              /* the first top-up is done by ~4110 */
+    c.i_max = 0;
+    inj_command(&s, 0, 4000, 1500);
+    run(&s, &c, 3000, 6000, 0, 0);
+    CHECK(s.n_assist_timeout == 1 && c.t_off <= 4120 + INJ_ASSIST_ON_MAX_US + 2,
+          "dead sense in assist: timeout %u, off at %u", s.n_assist_timeout, c.t_off);
+    CHECK(c.i_max < INJ_OVER_A, "dead sense in assist reached %.1f A", c.i_max);
+
+    printf(fails ? "%d FAILED\n" : "inj: 16 cases pass\n", fails);
     return fails != 0;
 }

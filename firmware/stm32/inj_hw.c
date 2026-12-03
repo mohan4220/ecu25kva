@@ -190,5 +190,8 @@ const inj_stats *inj_hw_stats(void)
     st.over = S.n_over;
     st.capped = S.n_capped;
     st.hold_short = S.n_hold_short;
+    st.assist = S.n_assist;
+    st.assist_capped = S.n_assist_capped;
+    st.assist_timeout = S.n_assist_timeout;
     return &st;
 }

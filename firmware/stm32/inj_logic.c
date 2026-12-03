@@ -30,6 +30,37 @@ void inj_set_levels(inj_t *s, float vdda)
     s->c_over = counts(INJ_OVER_A, vdda);
 }
 
+/* Boost-assisted hold: battery and boost both on, up to HI */
+static void assist_on(inj_t *s, uint32_t now)
+{
+    int b = s->bank;
+    s->gates = (uint8_t)(s->gates | boost_bit[b] | bat_bit[b]);
+    s->phase = PH_ASSIST_ON;
+    s->assist_on_at = now;
+    s->watch = W_ABOVE;
+    s->lvl = s->c_hi;
+    if (!s->assisted) {
+        s->assisted = 1;
+        s->n_assist++;
+    }
+}
+
+/* the top-up ends (HI reached, or the budget spent): boost off, battery stays */
+static void assist_off(inj_t *s, uint32_t now)
+{
+    s->assist_us += (uint32_t)(now - s->assist_on_at);
+    s->gates = (uint8_t)(s->gates & ~boost_bit[s->bank]);
+    if (s->assist_us >= INJ_ASSIST_MAX_US) {
+        s->phase = PH_ASSIST_SPENT;
+        s->watch = W_OFF;
+        s->n_assist_capped++;
+    } else {
+        s->phase = PH_ASSIST_OFF;
+        s->watch = W_BELOW;
+        s->lvl = s->c_lo;
+    }
+}
+
 static void finish(inj_t *s)
 {
     s->gates = 0;
@@ -65,6 +96,18 @@ int inj_next(const inj_t *s, uint32_t *t)
         any = 1;
         if (s->phase == PH_PEAK && before(s->peak_by, best))
             best = s->peak_by;
+        uint32_t t = 0;
+        int due = 0;
+        if (s->phase == PH_HOLD_ON) {               /* the battery's chance to reach HI */
+            t = s->hold_on_at + INJ_HOLD_SHORT_US;
+            due = 1;
+        } else if (s->phase == PH_ASSIST_ON) {      /* the top-up's limit, or the budget's */
+            uint32_t left = INJ_ASSIST_MAX_US - s->assist_us;
+            t = s->assist_on_at + (left < INJ_ASSIST_ON_MAX_US ? left : INJ_ASSIST_ON_MAX_US);
+            due = 1;
+        }
+        if (due && before(t, best))
+            best = t;
     }
     for (int k = 0; k < INJ_NCYL; k++)
         if (s->slot[k].pending && (!any || before(s->slot[k].start, best))) {
@@ -93,6 +136,8 @@ static void begin(inj_t *s, int k, uint32_t now)
     s->end = q->end;
     s->peak_by = now + INJ_PEAK_MAX_US;
     s->phase = PH_PEAK;
+    s->assist_us = 0;
+    s->assisted = 0;
     s->gates = (uint8_t)(ls_bit[k] | boost_bit[b]);
     s->watch = W_ABOVE;
     s->lvl = s->c_peak;
@@ -104,12 +149,23 @@ void inj_timer(inj_t *s, uint32_t now)
     if (s->active >= 0) {
         if (!before(now, s->end)) {
             s->n_done++;
-            if (s->phase == PH_HOLD_ON && (uint32_t)(now - s->hold_on_at) >= INJ_HOLD_SHORT_US)
-                s->n_hold_short++;
             finish(s);
         } else if (s->phase == PH_PEAK && !before(now, s->peak_by)) {
             s->n_peak_timeout++;
             finish(s);
+        } else if (s->phase == PH_HOLD_ON && (uint32_t)(now - s->hold_on_at) >= INJ_HOLD_SHORT_US) {
+            /* the battery cannot reach HI: this bank holds with the boost's help from now on */
+            s->n_hold_short++;
+            s->assist[s->bank] = 1;
+            assist_on(s, now);
+        } else if (s->phase == PH_ASSIST_ON) {
+            uint32_t on = (uint32_t)(now - s->assist_on_at);
+            if (s->assist_us + on >= INJ_ASSIST_MAX_US) {
+                assist_off(s, now);
+            } else if (on >= INJ_ASSIST_ON_MAX_US) {
+                s->n_assist_timeout++;          /* 100 V on a coil that never reached HI: a broken sense */
+                finish(s);
+            }
         }
     }
     /* starts that are due, earliest first */
@@ -142,6 +198,10 @@ void inj_cross(inj_t *s, uint32_t now)
     case PH_DECAY:                      /* below the band: battery on */
         if (s->watch != W_BELOW)
             return;
+        if (s->assist[b]) {             /* this bank's battery is too weak alone */
+            assist_on(s, now);
+            break;
+        }
         s->gates = (uint8_t)(s->gates | bat_bit[b]);
         s->phase = PH_HOLD_ON;
         s->hold_on_at = now;
@@ -155,6 +215,16 @@ void inj_cross(inj_t *s, uint32_t now)
         s->phase = PH_DECAY;
         s->watch = W_BELOW;
         s->lvl = s->c_lo;
+        break;
+    case PH_ASSIST_ON:                  /* topped up to HI: boost off, battery stays */
+        if (s->watch != W_ABOVE)
+            return;
+        assist_off(s, now);
+        break;
+    case PH_ASSIST_OFF:                 /* below the band again: top up */
+        if (s->watch != W_BELOW)
+            return;
+        assist_on(s, now);
         break;
     default:
         break;

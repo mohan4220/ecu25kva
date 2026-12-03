@@ -2754,6 +2754,85 @@ What could be closed without the engine's data:
 
 ---
 
+## 44. Boost-assisted injector hold (3 December)
+
+The owner asked for improvements, then: "can we fix any one of them".
+Chosen: the injector hold for a resistive coil. It is the risk §38 left
+counted but not handled, and it needs no hardware.
+
+**The problem (§38).** The hold (9-11 A) came from the battery high side
+alone. 13.5 V pushes 10 A only through about 0.8 Ω of coil and wiring.
+The injector is rated 0.2-2.0 Ω at 20 °C. A coil above about 1 Ω never
+reached the band: the stage counted it (`n_hold_short`) and held at
+whatever current the battery could make.
+
+**The fix (`firmware/stm32/inj_logic.c`).**
+- **Switching to assist.** If the battery has been on for
+  `INJ_HOLD_SHORT_US` (200 µs) without reaching 11 A, that bank switches
+  to assisted hold, for the rest of the injection and every later one
+  until reset:
+  - the battery switch stays on;
+  - the 100 V boost switch tops the current up from 9 to 11 A in short
+    pulses.
+- **Why it is safe to switch both on.** The battery switch's series
+  blocking diode (`hw/gen_sheet_injector.py`) makes the two a diode-OR:
+  with the boost on, the battery's diode is reverse-biased. No rail feeds
+  the other.
+- **Energy budget.** The boost converter refills about 5 W
+  (`boost_converter.cir`, 50 mA at 100 V): 133 mJ per injection at 1500
+  rpm, about 24 mJ of it for the peak. Boost-on in hold draws about
+  1 mJ/µs. So the boost's total in one injection's hold is capped at
+  `INJ_ASSIST_MAX_US` = 60 µs:
+  - about 60 mJ;
+  - the 41 µF rail sags to about 84 V;
+  - it refills in about 13 ms of the 26.7 ms to the next injection.
+
+  Past the cap the battery holds alone, and it is counted
+  (`n_assist_capped`).
+- **Safety.** One top-up pulse longer than `INJ_ASSIST_ON_MAX_US` (40 µs)
+  means the current sense has stopped answering: the injection ends, as
+  the peak timeout does (`n_assist_timeout`). Without it, a dead sense
+  took the coil to 27.7 A in the test, over the 26 A trip.
+- **Where it lives.** The chip layer, hand-written, as the whole injector
+  stage is (§41: interrupt timing). The core and the models are
+  unchanged, so b2b is not affected.
+
+**Reach, from the coil model** (`test_inj.c`, 100 V and 13.5 V rails):
+
+| Coil | ~450 µs (no load) | ~850 µs (20 kW) | 1.5 ms |
+|---|---|---|---|
+| up to 1.0 Ω | battery alone, as before | same | same |
+| 1.2-1.6 Ω | held | held | held |
+| 1.8-2.0 Ω | held | held (2.0 Ω: 59 of 60 µs) | capped |
+| 2.2-2.8 Ω (a 2 Ω coil hot) | held | capped | capped |
+
+Before: held up to about 0.8 Ω. Now: up to 2.0 Ω at 20 °C through a
+20 kW pulse.
+
+One detail: from about 1.0 to 1.25 Ω the battery alone settles a little
+above 11 A (13.5 V / 1.2 Ω = 11.25 A), because in assisted hold the
+battery stays on. That is bounded by the battery's own V/R, far under the
+26 A trip.
+
+**Proof.**
+- `test_inj.c`: 16 cases (was 12). The new ones:
+  - a 2.0 Ω coil found short once, then held in band on the next
+    injection, inside the budget;
+  - bank B finds its own;
+  - a 2.83 Ω coil capped at exactly 60 µs, ending on time;
+  - a sense that dies mid-hold ends within 40 µs.
+- Each new safeguard was broken in a copy and caught:
+  - the fallback off: 5 failures;
+  - the budget off: 2 failures (239 µs of boost);
+  - the pulse limit off: 2 failures (27.7 A).
+
+**Still assumed.** The 50 mA refill is the boost model's figure, not a
+measurement. On the bench, watch the boost rail while a resistive coil is
+held (bring-up step 4): it must stay above 80 V. The real injector's
+hold currents are still U5.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

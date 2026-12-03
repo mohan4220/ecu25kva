@@ -19,10 +19,15 @@
  * INJ_OVER_A in any phase ends it; no injection is longer than
  * INJ_CAP_US; a start found more than INJ_LATE_US late is skipped.
  *
- * Counted, not acted on: an injection that ends with the battery high side
- * on for INJ_HOLD_SHORT_US without reaching INJ_HOLD_HI_A. The coil is
- * then too resistive for the battery to hold (decisions log 38): the
- * hold currents in board.h must come from the real injector. */
+ * A hold the battery cannot reach (the battery high side on for
+ * INJ_HOLD_SHORT_US without reaching INJ_HOLD_HI_A: the coil is too
+ * resistive, decisions log 38) switches that bank to boost-assisted hold,
+ * for this injection and every later one (decisions log 44): the battery
+ * stays on and the boost high side tops the current up from LO to HI,
+ * at most INJ_ASSIST_MAX_US of boost per injection (the converter's
+ * refill budget), at most INJ_ASSIST_ON_MAX_US per top-up (a broken
+ * sense must not hold 100 V on a coil). The hold currents in board.h
+ * must still come from the real injector. */
 #ifndef INJ_LOGIC_H
 #define INJ_LOGIC_H
 
@@ -36,7 +41,10 @@ enum { G_LS1 = 1, G_LS2 = 2, G_LS3 = 4, G_HS_A = 8, G_HS_B = 16, G_HS_A_BAT = 32
 /* what the current watchdog should look for next */
 enum { W_OFF, W_ABOVE, W_BELOW };
 
-enum { PH_IDLE, PH_PEAK, PH_DECAY, PH_HOLD_ON };
+/* PH_ASSIST_ON / _OFF: boost-assisted hold, the battery on throughout and
+ * the boost high side chopping between LO and HI. PH_ASSIST_SPENT: the
+ * injection's boost budget is used up; the battery alone, unwatched. */
+enum { PH_IDLE, PH_PEAK, PH_DECAY, PH_HOLD_ON, PH_ASSIST_ON, PH_ASSIST_OFF, PH_ASSIST_SPENT };
 
 typedef struct {
     uint32_t start, end;              /* end = start + dur, capped */
@@ -57,7 +65,15 @@ typedef struct {
     uint16_t c_peak, c_lo, c_hi, c_over;
     /* counters, for the bench and the logs */
     uint32_t n_done, n_late, n_overlap, n_peak_timeout, n_over, n_capped;
-    uint32_t n_hold_short;            /* injections whose hold the battery could not reach */
+    uint32_t n_hold_short;            /* holds the battery could not reach: assist switched on */
+    /* boost-assisted hold (board.h INJ_ASSIST_*) */
+    uint8_t assist[2];                /* per bank, sticky until inj_init: the battery alone is too weak */
+    uint32_t assist_on_at;            /* when the current top-up pulse began */
+    uint32_t assist_us;               /* boost on-time in this injection's hold */
+    uint8_t assisted;                 /* this injection has used the boost in its hold */
+    uint32_t n_assist;                /* injections held with the boost's help */
+    uint32_t n_assist_capped;         /* ... whose boost budget ran out before the end */
+    uint32_t n_assist_timeout;        /* a top-up that never reached HI: ended, as the peak timeout */
 } inj_t;
 
 void inj_init(inj_t *s);
