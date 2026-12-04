@@ -115,8 +115,11 @@ With firmware firing one injection at 1 ms:
     - after one injection, the battery stays on and the 100 V side tops the current up in short pulses;
     - `inj_hw_stats()->hold_short` counts the switch, once per bank;
     - `->assist` counts the injections held this way.
-  - **Check the boost rail while assisted:** at 1500 rpm it must stay above 80 V between injections.
-  - **If `->assist_capped` rises**, the coil needs more than the 60 µs of boost an injection may use (`INJ_ASSIST_MAX_US`), and the hold sags at the end of long pulses. Then the hold currents in `firmware/stm32/board.h` must come from the injector itself: clamp a current probe on an injector wire with the old ECU running the engine and read its peak and hold.
+  - **Check the boost rail while assisted** (decisions log §48):
+    - after an assisted injection it dips to about **74 V**. That is expected, not a fault;
+    - it must be back at its setpoint before the next injection, and `->rail_low` must stay 0;
+    - **measure the converter while you are there:** the time from the dip back to the setpoint gives its net current, 41 µF × the dip ÷ the time (25 V in 25 ms is 41 mA). Below about 40 mA net (55 mA out), it cannot refill a whole boost budget in time. Then `->rail_low` rises: the stage cuts the boost in the hold to keep the next injection's peak.
+  - **If `->assist_capped` rises while `->rail_low` stays 0**, the coil needs more than the 60 µs of boost an injection may use (`INJ_ASSIST_MAX_US`), and the hold sags at the end of long pulses. Then the hold currents in `firmware/stm32/board.h` must come from the injector itself: clamp a current probe on an injector wire with the old ECU running the engine and read its peak and hold.
   - **`->assist_timeout` must stay 0.** Anything else means the current sense stopped answering during a top-up.
 - **The coil resistance first, injector disconnected:** short the meter leads and note the reading, then measure the injector and subtract. Measure at room temperature, near 20 °C (the rating's reference): copper changes 0.4 %/°C. The owner's rating is 0.2–2.0 Ω at 20 °C, which is a tester's pass band, not this coil's value.
 

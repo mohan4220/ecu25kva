@@ -139,9 +139,12 @@ void inj_hw_init(void)
     irq_on(ADC1_2_IRQn, PRIO_INJ);
 }
 
-/* After every core entry point: take the commands whose seq moved. */
+/* After every core entry point: the boost rail's latest reading (it sets
+ * the boost budget of the injections that start next), then the commands
+ * whose seq moved. */
 void inj_hw_sync(const ecu_io *io)
 {
+    inj_set_rail(&S, io->v_boost_rail);
     uint32_t m = 0;
     int any = 0;
     for (int k = 0; k < ECU_NCYL; k++) {
@@ -193,5 +196,6 @@ const inj_stats *inj_hw_stats(void)
     st.assist = S.n_assist;
     st.assist_capped = S.n_assist_capped;
     st.assist_timeout = S.n_assist_timeout;
+    st.rail_low = S.n_rail_low;
     return &st;
 }

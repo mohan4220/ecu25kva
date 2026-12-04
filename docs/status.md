@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 4 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–47).
+here"); every change since September is in `docs/decisions-log.md` (§1–48).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -18,7 +18,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 516 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 519 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -32,6 +32,15 @@ hand-written C, and why, is in decisions log §41.
 acknowledged, DM1 also on a change, DM2 under the current lamps, the
 occurrence count per the standard, and 0xFE for a failed sensor. Still
 open: the source address, the address claim and our J1939 identity.
+
+**The injector's boost-assisted hold, corrected** (4 Dec, decisions log
+§48): §44's budget was a hand calculation that left out the peak and the
+converter's 17.6 mA standing load. Against the real reservoir, a whole
+budget every injection needed about 55 mA from a converter designed for
+50 mA, and 5 of 30 injections were lost on a 2.0 Ω coil. Each injection's
+boost budget now follows the rail at its start: none lost down to 37 mA.
+Still open: a hot 2 Ω coil needs a converter above about 60 mA; the bench
+measures both the converter and the coil.
 
 **What still needs the engine or the owner:** the list in §9.
 
@@ -987,7 +996,7 @@ Updated 23 November 2026, after the owner's part numbers and drawing crops (deci
 - **Metering valve** (§34, wiring 96137da): an impossible current reading is distrusted in 10 ms, open load judged by expected current, fallback on the learned coil (scenario 19).
 - **EGR position is a potentiometer** (§36): pin 37 off the INA592 onto 100k/160k; INA592 ×2. Prototype migrated, 26/26.
 - **Main relay's drawing** (§37): resistor across the coil, no diode. Pin 50 checked at 330 Ω and 2.2 kΩ; no change.
-- **Injector's drawing and coil** (§38): bare two-pin solenoid, twisted. Rated 0.2–2.0 Ω at 20 °C (owner; a tester's pass band). The peak works across it; the battery hold holds a coil up to 0.79 Ω (13.5 V) / 0.68 Ω (12 V) at 20 °C. The stage now counts holds it cannot reach (`n_hold_short`); bring-up step 4 measures the coil first. **3 Dec (§44):** such a bank now holds with the boost's help. Up to 2.0 Ω at 20 °C it holds through a 20 kW pulse; a hot 2 Ω coil holds at no load and is capped (counted) on long pulses.
+- **Injector's drawing and coil** (§38): bare two-pin solenoid, twisted. Rated 0.2–2.0 Ω at 20 °C (owner; a tester's pass band). The peak works across it; the battery hold holds a coil up to 0.79 Ω (13.5 V) / 0.68 Ω (12 V) at 20 °C. The stage now counts holds it cannot reach (`n_hold_short`); bring-up step 4 measures the coil first. **3 Dec (§44):** such a bank now holds with the boost's help. Up to 2.0 Ω at 20 °C it holds through a 20 kW pulse; a hot 2 Ω coil holds at no load and is capped (counted) on long pulses. **4 Dec (§48):** that budget was too big for the converter's 50 mA design figure (injections lost); it now follows the boost rail at each injection's start. A hot 2 Ω coil still needs a converter above ~60 mA.
 - **Cam decoder learns the wheel** (§39): any segment count whose two revolutions differ; one extra revolution to the first injection.
 - **Bosch drawing, full copy:** all 46 pins checked against the connector sheet; boxed 55/76 are line references, not pins; harness notes (twisted pairs, lengths, connector set) in `refs/bosch-pinout-md1cs162.md`.
 - **Still wanted from the engine:** injector coil resistance at 20 °C (or a clamp-probe peak/hold), the TDC check with a timing light (the segment count helps, §39), the metering valve's closing current, EGR pot voltage at its stops, the EGR valve's travel time, terminal 87 current and the relay's 85–86 resistance, the 25 kVA's own coolant limits, a running J1939 trace (U4).

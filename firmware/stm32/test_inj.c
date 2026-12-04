@@ -2,6 +2,7 @@
  * Coil: 200 uH, 0.5 ohm (injector_boost.cir). Rails: 100 V boost, 13.5 V
  * battery, 0.7 V diodes. The ADC samples every 0.45 us (ADC1 at 6.5
  * cycles) and the watchdog fires on the first sample past the level.
+ * Cases 17-18 replace the ideal 100 V with the real reservoir (reservoir()).
  *
  *   zig cc -std=c99 -Wall -Wextra -Werror -Ifirmware/stm32 \
  *       firmware/stm32/test_inj.c firmware/stm32/inj_logic.c -o t && ./t */
@@ -24,7 +25,34 @@ typedef struct {
     double r;                         /* coil resistance, ohm (0 = the nominal 0.5) */
     double dead_after;                /* the sense reads 0 from this time, us (0 = never) */
     double boost_us;                  /* time with a boost high side on and the coil driven, us */
+    /* the boost reservoir; rail_c 0 = an ideal 100 V rail */
+    double rail_c;                    /* F */
+    double conv_a, v_set;             /* the converter: this much while under its setpoint */
+    double mon_gain;                  /* the monitor's reading over the truth */
+    double vb, vmon;                  /* the rail, and BOOST_MON's filtered view of it, V */
 } coil_t;
+
+/* 41 uF (C401 + C420). On it stand 17.6 mA at 100 V (run_sim.py
+ * `standing`: the 22k bleed, the 1.005M monitor, the zener's 15k from 39
+ * V, the 5 mA gate rail and the controller's 3.9 mA); the coil draws
+ * from it with a boost high side on and returns its current at turn-off.
+ * BOOST_MON is 24.3 kohm and 10 nF. */
+static void reservoir(coil_t *c, double conv_a, double v_set, double mon_gain)
+{
+    c->rail_c = 41e-6;
+    c->conv_a = conv_a;
+    c->v_set = v_set;
+    c->mon_gain = mon_gain;
+    c->vb = c->vmon = v_set;
+}
+
+static void rail_step(coil_t *c, double drawn, double dt)
+{
+    double standing = c->vb / 22e3 + c->vb / 1.005e6 + (c->vb - 39.0) / 15e3 + 5e-3 + 3.9e-3;
+    double in = c->vb < c->v_set ? c->conv_a : 0;
+    c->vb += (in - standing - drawn) / c->rail_c * dt;
+    c->vmon += (c->vb - c->vmon) / 243e-6 * dt;
+}
 
 static double sense(const coil_t *c, uint8_t gates, double t)
 {
@@ -44,6 +72,8 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
     uint8_t prev = 0;
     while (t < t1) {
         if (t >= us) {
+            if (c->rail_c > 0 && us % 1000u == 0)       /* the 1 ms tick's reading */
+                inj_set_rail(s, (float)(c->vmon * c->mon_gain));
             uint32_t nt;
             if (inj_next(s, &nt) && (int32_t)(us - nt) >= 0)
                 inj_timer(s, us);
@@ -60,18 +90,22 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
         int ls = (g & (G_LS1 | G_LS2 | G_LS3)) != 0;
         if (ls && (g & (G_HS_A | G_HS_B)))
             c->boost_us += dt * 1e6;
-        double v;
-        if (!ls)
-            v = c->i > 0 ? -100.7 : 0;                 /* recirculation into the boost rail */
-        else if (g & (G_HS_A | G_HS_B))
-            v = 100.0;
-        else if (g & (G_HS_A_BAT | G_HS_B_BAT))
+        double vb = c->rail_c > 0 ? c->vb : 100.0, v, drawn = 0;
+        if (!ls) {
+            v = c->i > 0 ? -(vb + 0.7) : 0;            /* recirculation into the boost rail */
+            drawn = -c->i;
+        } else if (g & (G_HS_A | G_HS_B)) {
+            v = vb;
+            drawn = c->i;
+        } else if (g & (G_HS_A_BAT | G_HS_B_BAT))
             v = 13.5;
         else
             v = c->i > 0 ? -0.7 : 0;                   /* D_fw */
         c->i += (v - c->i * R) / L * dt;
         if (c->i < 0)
             c->i = 0;
+        if (c->rail_c > 0)
+            rail_step(c, drawn, dt);
         if (c->i > c->i_max)
             c->i_max = c->i;
         if (c->t_peak == 0 && c->i >= INJ_PEAK_A)
@@ -98,8 +132,22 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
 static void fresh(inj_t *s, coil_t *c)
 {
     inj_init(s);
+    inj_set_rail(s, 100.0f);
     memset(c, 0, sizeof *c);
     c->hold_min = 1e9;
+}
+
+/* n injections at 1500 rpm, the cylinders in turn, each commanded 5 ms
+ * before its start */
+static void engine(inj_t *s, coil_t *c, int n, uint32_t dur)
+{
+    uint32_t t = 0;
+    for (int k = 0; k < n; k++) {
+        uint32_t start = 5000u + 26667u * (uint32_t)k;
+        inj_command(s, k % INJ_NCYL, start, dur);
+        run(s, c, t, start + 21667u, 0, 0);
+        t = start + 21667u;
+    }
 }
 
 int main(void)
@@ -267,6 +315,61 @@ int main(void)
           "dead sense in assist: timeout %u, off at %u", s.n_assist_timeout, c.t_off);
     CHECK(c.i_max < INJ_OVER_A, "dead sense in assist reached %.1f A", c.i_max);
 
-    printf(fails ? "%d FAILED\n" : "inj: 16 cases pass\n", fails);
+    /* 17. the real reservoir (decisions log 48) and the converter's design
+     * 50 mA: a 2.0 ohm coil through 20 kW pulses (850 us), the cylinders in
+     * turn at 1500 rpm. A full boost budget every time drains the rail
+     * faster than 50 mA refills it, until peaks time out; the budget must
+     * follow the rail, so no injection is lost and the boost still helps. */
+    fresh(&s, &c);
+    reservoir(&c, 0.050, 99.7, 1.0);
+    c.r = 2.0;
+    engine(&s, &c, 30, 850);
+    CHECK(s.n_done == 30 && s.n_peak_timeout == 0, "design converter: %u of 30 done, %u peaks lost",
+          s.n_done, s.n_peak_timeout);
+    CHECK(s.n_assist >= 15, "design converter: the boost helped %u holds of 30", s.n_assist);
+
+    /* 18. and costs nothing when the converter keeps up: 100 mA, on a board
+     * whose setpoint (97.7 V) and monitor (2 % low) are both at the bottom
+     * of their tolerance. Every start finds the rail full; the last hold
+     * uses its whole budget. */
+    fresh(&s, &c);
+    reservoir(&c, 0.100, 97.7, 0.98);
+    c.r = 2.0;
+    engine(&s, &c, 12, 850);
+    CHECK(s.n_done == 12 && s.n_peak_timeout == 0 && s.n_rail_low == 0,
+          "healthy converter: done %u, peaks lost %u, low-rail starts %u", s.n_done, s.n_peak_timeout, s.n_rail_low);
+    CHECK(s.assist_us >= INJ_ASSIST_MAX_US, "healthy converter: the last hold had %u of %u us",
+          s.assist_us, INJ_ASSIST_MAX_US);
+
+    /* 19. the budget follows the rail at the start: halfway between
+     * INJ_ASSIST_NONE_V and _FULL_V, half; at _NONE_V, no boost in the
+     * hold at all, the battery alone. Both counted. */
+    fresh(&s, &c);
+    c.r = 2.0;
+    inj_command(&s, 0, 1000, 1500);   /* finds bank A short, on a full rail */
+    run(&s, &c, 0, 3000, 0, 0);
+    inj_set_rail(&s, 0.5f * (INJ_ASSIST_NONE_V + INJ_ASSIST_FULL_V));
+    inj_command(&s, 2, 4000, 1500);   /* cylinder 3, bank A */
+    run(&s, &c, 3000, 6000, 0, 0);
+    CHECK(s.assist_us + 1 >= INJ_ASSIST_MAX_US / 2 && s.assist_us <= INJ_ASSIST_MAX_US / 2 + 1 && s.n_rail_low == 1,
+          "rail halfway: %u us of boost in the hold (want %u), low-rail starts %u",
+          s.assist_us, INJ_ASSIST_MAX_US / 2, s.n_rail_low);
+    uint32_t assisted0 = s.n_assist;
+    c.boost_us = 0; c.hold_max = 0;
+    inj_set_rail(&s, INJ_ASSIST_NONE_V);
+    inj_command(&s, 2, 7000, 1500);
+    run(&s, &c, 6000, 9000, 7300, 8450);
+    CHECK(s.n_assist == assisted0 && s.assist_us == 0 && c.boost_us < INJ_PEAK_MAX_US && s.n_rail_low == 2,
+          "rail at the bottom: assisted %u more, %u us, boost on %.1f us in all, low-rail starts %u",
+          s.n_assist - assisted0, s.assist_us, c.boost_us, s.n_rail_low);
+    CHECK(c.hold_max < INJ_HOLD_LO_A && s.n_done == 3 && s.n_peak_timeout == 0,
+          "rail at the bottom: the battery alone held %.2f A at most, done %u", c.hold_max, s.n_done);
+    inj_set_rail(&s, 0.0f);           /* an open monitor divider reads nothing: none either */
+    inj_command(&s, 2, 10000, 1500);
+    run(&s, &c, 9000, 12000, 0, 0);
+    CHECK(s.assist_us == 0 && s.n_assist == assisted0 && s.n_rail_low == 3 && s.n_done == 4,
+          "rail read as 0 V: %u us of boost, low-rail starts %u, done %u", s.assist_us, s.n_rail_low, s.n_done);
+
+    printf(fails ? "%d FAILED\n" : "inj: 19 cases pass\n", fails);
     return fails != 0;
 }

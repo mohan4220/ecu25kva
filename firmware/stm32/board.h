@@ -112,16 +112,23 @@ enum { AN_5V, AN_BARO, AN_VREFINT, AN_N3 };
 #define INJ_HOLD_HI_A 11.0f
 #define INJ_HOLD_SHORT_US 200u           /* battery on this long below HI: the hold is out of reach
                                           * (LO to HI takes ~30 us on a 0.5 ohm coil; decisions log 38) */
-/* Boost-assisted hold (decisions log 44): once a bank's battery hold has
- * come up short, the battery stays on through the hold and the boost high
- * side tops the current up between LO and HI (the battery switch's
- * blocking diode makes the two a diode-OR). The boost converter refills
- * ~5 W (boost_converter.cir, 50 mA at 100 V): 133 mJ per injection at
- * 1500 rpm, ~24 mJ of it for the peak. Boost on in hold draws ~1 mJ/us,
- * so its total per injection is capped: 60 us = ~60 mJ, the 41 uF rail
- * sags to ~84 V and refills in ~13 ms, inside the 26.7 ms to the next. */
+/* Boost-assisted hold (decisions log 44, 48): once a bank's battery hold
+ * has come up short, the battery stays on through the hold and the boost
+ * high side tops the current up between LO and HI (the battery switch's
+ * blocking diode makes the two a diode-OR). At most INJ_ASSIST_MAX_US of
+ * boost per injection. On a 2.0 ohm coil the peak and a whole budget take
+ * the 41 uF rail from 99.7 V to ~74 V, and refilling that by the next
+ * injection (26.7 ms at 1500 rpm) needs ~55 mA from the converter, of
+ * which 17.6 mA stands on the rail: more than its 50 mA design figure.
+ * So each injection's budget also follows the rail at its start
+ * (inj_set_rail): all of it from INJ_ASSIST_FULL_V, none at _NONE_V, in
+ * proportion between. 95 V is under the lowest full-rail reading
+ * (setpoint 97.7 V, monitor 2 % low). With it test_inj's reservoir loses
+ * no injection down to 37 mA; without it, 5 of 30 at 50 mA. */
 #define INJ_ASSIST_MAX_US 60u         /* boost on-time in hold, per injection */
 #define INJ_ASSIST_ON_MAX_US 40u      /* one top-up pulse: LO to HI is ~5-20 us; past this the sense is broken */
+#define INJ_ASSIST_FULL_V 95.0f       /* the boost rail at an injection's start: the whole budget */
+#define INJ_ASSIST_NONE_V 90.0f       /* ... no boost in its hold */
 #define INJ_OVER_A 26.0f              /* any phase: all gates off */
 #define INJ_PEAK_MAX_US 60u           /* 38 us nominal, 45 worst; past this the sense is broken */
 #define INJ_CAP_US 5000u              /* no single injection longer, whatever the core asks */

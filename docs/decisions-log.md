@@ -2756,6 +2756,12 @@ What could be closed without the engine's data:
 
 ## 44. Boost-assisted injector hold (3 December)
 
+> **Corrected in §48.** The energy budget below is wrong: with the peak
+> and the converter's 17.6 mA standing load counted, the rail dips to
+> about 74 V, and a whole budget every injection needs about 55 mA from
+> a converter designed for 50 mA. Injections were lost. Each injection's
+> budget now follows the rail at its start.
+
 The owner asked for improvements, then: "can we fix any one of them".
 Chosen: the injector hold for a resistive coil. It is the risk §38 left
 counted but not handled, and it needs no hardware.
@@ -3019,6 +3025,116 @@ full table.
 J1939 identity (NAME) remain open (`refs/field-evidence-2026-12-02.md`).
 Until the address claim is built, a request for it (PGN 60928) asked of
 234 gets a NACK.
+
+---
+
+## 48. The boost-assist budget follows the rail (4 December)
+
+The owner said "yes" to fixing the boost-assist sizing test-first, with a
+limit from the measured rail, then "continue our work". This corrects §44.
+
+**What §44 got wrong.** It weighed the boost's energy against the
+converter's average output and counted only the assist: "sags to about
+84 V, refills in about 13 ms". Simulated against the real reservoir it is
+worse, for three reasons:
+- **The peak was left out.** The peak and a whole 60 µs budget take the
+  41 µF rail from 99.7 V to about **74 V**.
+- **The sag slows the top-ups.** A 2.0 Ω coil uses its whole 60 µs even
+  in a 20 kW pulse; §44's table said 59 of 60 µs on an ideal 100 V rail.
+- **The standing load was missed.** 17.6 mA of the converter's 50 mA
+  design output stands on the rail: the bleed, the gate rail, the
+  controller's own supply, the zener bias and the monitor
+  (`bom_requirements.md` BOOST-SLOPE). About 32 mA is left for the
+  reservoir.
+
+So refilling a whole budget by the next injection (26.7 ms at 1500 rpm)
+needs about **55 mA** from the converter. At its 50 mA design figure,
+each injection starts on a slightly lower rail until peaks time out:
+**5 of 30 injections lost** on a 2.0 Ω coil at 20 kW (6 of 30 at
+1.5 ms). Not a thin margin: a shortfall, in the design's own numbers.
+
+**The fix** (`firmware/stm32/inj_logic.c`, `inj_hw.c`). Each injection's
+boost budget follows the boost rail at its start:
+- at or above **95 V** (`INJ_ASSIST_FULL_V`), the whole 60 µs; at or
+  below **90 V** (`INJ_ASSIST_NONE_V`), none: the battery holds alone. In
+  proportion between;
+- the reading is BOOST_MON from ADC2's continuous scan, passed on every
+  1 ms tick (`inj_hw_sync` → `inj_set_rail`). Before an injection the
+  rail has been refilling for about 25 ms, so the monitor's 0.24 ms
+  filter and the tick lag it by under 1 V;
+- **why at the start, not during the hold:** the whole budget is spent
+  within about 0.8 ms of the start, about as long as the filter and the
+  tick take to see it. A limit inside the hold would act on a reading
+  that lags the rail. And what the limit protects is the *next* peak;
+- **why 95 V:** under the lowest full-rail reading a healthy board can
+  give (setpoint 99.7 V − 2 % = 97.7 V, read 2 % low = 95.7 V). A
+  converter that keeps up always gives the whole budget;
+- **why in proportion, not on/off:** in the same model, an on/off gate at
+  95 V lost 1 of 30 at 40 mA and 5–6 at 37 mA, and helped fewer holds (9
+  of 30 at 40 mA, against 23). In proportion lost none down to 37 mA;
+- a new counter, `inj_hw_stats()->rail_low`: injections that started on
+  a low rail and had their budget cut.
+
+**Result** (`test_inj.c`'s reservoir, a 2.0 Ω coil, 30 injections, the
+cylinders in turn at 1500 rpm, 850 µs and 1.5 ms pulses):
+
+| Converter output | Before | Now |
+|---|---|---|
+| 55 mA or more | none lost | none lost; the whole budget every time |
+| 50 mA (the design figure) | 5–6 lost | none lost; 19–23 of 30 started on a low rail |
+| 37–45 mA | 10–18 lost | none lost |
+| 35 mA | 19–20 lost | 2–3 lost: the converter cannot keep up with the peaks alone |
+
+The cost moves from the injection to the hold. With the design converter,
+a 2.0 Ω coil gets about 70 % of its budget on average, so more of its
+hold sits below the 9 A band. Whether the needle stays open there is the
+injector's hold current, still open (U5).
+
+**Not fixed: a hot high-resistance coil.** 2.0 Ω at 20 °C is 2.83 Ω at
+125 °C. Its peak needs about 94 V at the start to reach 18 A inside the
+60 µs peak timeout. With the design converter, one injection's whole
+budget leaves the rail at 94.0 V at the next start: **every other
+injection is lost (15 of 30), with or without this limit**, which acts
+one injection too late for it. From 60 mA up, none are lost. Two things
+would settle it:
+- the converter measured: running from 14.5 V, the TPS40210 at its
+  1.94 A minimum current limit could deliver several times 50 mA, if its
+  control loop asks for it. 50 mA is its design point at the 6 V
+  cranking corner;
+- the coil measured: §38 reads 0.2–2.0 Ω as a tester's pass band. Bosch
+  CRI coils are a few tenths of an ohm, where the hold never needs the
+  boost, and a 2 Ω injector would not be an 18 A / 10 A one.
+
+**Proof.**
+- `test_inj.c` gained a reservoir model for the new cases (the old ones
+  keep the ideal 100 V): 41 µF; the converter's output while under its
+  setpoint; the 17.6 mA standing load, each part at its own voltage; the
+  coil's draw and its turn-off return; BOOST_MON's 24.3 kΩ / 10 nF; the
+  1 ms reading. 19 cases (was 16):
+  - **17:** the design converter, 2.0 Ω, 20 kW pulses. It failed first
+    (5 of 30 lost); now none are lost and the boost still helps every
+    hold;
+  - **18:** a converter that keeps up, on a board at the bottom of both
+    tolerances: the whole budget every time. It passed before too; it
+    guards against a limit set too high;
+  - **19:** the mapping. Halfway gives half; the bottom gives no boost
+    in the hold at all; a monitor that reads 0 V (an open divider) gives
+    none either.
+- 8 deliberate breakages, one at a time in a copy, each caught: the limit
+  off, no clamp at either end, a zero budget still switching the boost
+  on, the counter not counting, the band 4 V too high, the band 10 V too
+  low, the timer ignoring a cut budget. The first run missed one (no
+  clamp at the bottom: no test read below 90 V); the 0 V check was added
+  for it.
+- The figures above come from sweeping that same model (with this change,
+  and with it undone), not from a hand calculation; §44's error was a
+  hand calculation.
+
+**Corrected:** `board.h`'s comment, §44 (a note points here) and bring-up
+step 4. Its "the rail must stay above 80 V between injections" fails a
+correct board, which dips to about 74 V. The checks now: the rail back at
+its setpoint before the next injection, `rail_low` staying 0, and the
+converter's own current measured.
 
 ---
 

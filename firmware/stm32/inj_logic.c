@@ -30,10 +30,28 @@ void inj_set_levels(inj_t *s, float vdda)
     s->c_over = counts(INJ_OVER_A, vdda);
 }
 
-/* Boost-assisted hold: battery and boost both on, up to HI */
+/* The boost budget the rail allows an injection starting now: all of it
+ * from INJ_ASSIST_FULL_V up, none at INJ_ASSIST_NONE_V, in proportion
+ * between. One aligned word, so the injector interrupt reads it whole. */
+void inj_set_rail(inj_t *s, float v)
+{
+    float f = (v - INJ_ASSIST_NONE_V) / (INJ_ASSIST_FULL_V - INJ_ASSIST_NONE_V);
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    s->assist_allow = (uint32_t)(f * (float)INJ_ASSIST_MAX_US + 0.5f);
+}
+
+/* Boost-assisted hold: battery and boost both on, up to HI. With no
+ * budget left (none given: the rail was low at the start), the battery
+ * alone. */
 static void assist_on(inj_t *s, uint32_t now)
 {
     int b = s->bank;
+    if (s->assist_us >= s->assist_max) {
+        s->gates = (uint8_t)(s->gates | bat_bit[b]);
+        s->phase = PH_ASSIST_SPENT;
+        s->watch = W_OFF;
+        return;
+    }
     s->gates = (uint8_t)(s->gates | boost_bit[b] | bat_bit[b]);
     s->phase = PH_ASSIST_ON;
     s->assist_on_at = now;
@@ -50,7 +68,7 @@ static void assist_off(inj_t *s, uint32_t now)
 {
     s->assist_us += (uint32_t)(now - s->assist_on_at);
     s->gates = (uint8_t)(s->gates & ~boost_bit[s->bank]);
-    if (s->assist_us >= INJ_ASSIST_MAX_US) {
+    if (s->assist_us >= s->assist_max) {
         s->phase = PH_ASSIST_SPENT;
         s->watch = W_OFF;
         s->n_assist_capped++;
@@ -102,7 +120,7 @@ int inj_next(const inj_t *s, uint32_t *t)
             t = s->hold_on_at + INJ_HOLD_SHORT_US;
             due = 1;
         } else if (s->phase == PH_ASSIST_ON) {      /* the top-up's limit, or the budget's */
-            uint32_t left = INJ_ASSIST_MAX_US - s->assist_us;
+            uint32_t left = s->assist_max - s->assist_us;
             t = s->assist_on_at + (left < INJ_ASSIST_ON_MAX_US ? left : INJ_ASSIST_ON_MAX_US);
             due = 1;
         }
@@ -137,6 +155,9 @@ static void begin(inj_t *s, int k, uint32_t now)
     s->peak_by = now + INJ_PEAK_MAX_US;
     s->phase = PH_PEAK;
     s->assist_us = 0;
+    s->assist_max = s->assist_allow;    /* the rail now sets this injection's budget */
+    if (s->assist_max < INJ_ASSIST_MAX_US)
+        s->n_rail_low++;
     s->assisted = 0;
     s->gates = (uint8_t)(ls_bit[k] | boost_bit[b]);
     s->watch = W_ABOVE;
@@ -160,7 +181,7 @@ void inj_timer(inj_t *s, uint32_t now)
             assist_on(s, now);
         } else if (s->phase == PH_ASSIST_ON) {
             uint32_t on = (uint32_t)(now - s->assist_on_at);
-            if (s->assist_us + on >= INJ_ASSIST_MAX_US) {
+            if (s->assist_us + on >= s->assist_max) {
                 assist_off(s, now);
             } else if (on >= INJ_ASSIST_ON_MAX_US) {
                 s->n_assist_timeout++;          /* 100 V on a coil that never reached HI: a broken sense */

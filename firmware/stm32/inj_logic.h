@@ -24,10 +24,12 @@
  * resistive, decisions log 38) switches that bank to boost-assisted hold,
  * for this injection and every later one (decisions log 44): the battery
  * stays on and the boost high side tops the current up from LO to HI,
- * at most INJ_ASSIST_MAX_US of boost per injection (the converter's
- * refill budget), at most INJ_ASSIST_ON_MAX_US per top-up (a broken
- * sense must not hold 100 V on a coil). The hold currents in board.h
- * must still come from the real injector. */
+ * at most INJ_ASSIST_MAX_US of boost per injection, and less when the
+ * boost rail has not refilled by the injection's start (inj_set_rail,
+ * decisions log 48: the next peak needs that charge more than this hold
+ * does), at most INJ_ASSIST_ON_MAX_US per top-up (a broken sense must
+ * not hold 100 V on a coil). The hold currents in board.h must still
+ * come from the real injector. */
 #ifndef INJ_LOGIC_H
 #define INJ_LOGIC_H
 
@@ -70,14 +72,20 @@ typedef struct {
     uint8_t assist[2];                /* per bank, sticky until inj_init: the battery alone is too weak */
     uint32_t assist_on_at;            /* when the current top-up pulse began */
     uint32_t assist_us;               /* boost on-time in this injection's hold */
+    uint32_t assist_max;              /* this injection's budget, from the rail at its start */
+    uint32_t assist_allow;            /* the budget the rail allows now (inj_set_rail) */
     uint8_t assisted;                 /* this injection has used the boost in its hold */
     uint32_t n_assist;                /* injections held with the boost's help */
     uint32_t n_assist_capped;         /* ... whose boost budget ran out before the end */
     uint32_t n_assist_timeout;        /* a top-up that never reached HI: ended, as the peak timeout */
+    uint32_t n_rail_low;              /* injections started on a low rail: their budget cut */
 } inj_t;
 
 void inj_init(inj_t *s);
 void inj_set_levels(inj_t *s, float vdda);            /* amps to counts at this VDDA */
+/* The boost rail now, volts (board.h INJ_ASSIST_FULL_V / _NONE_V): the
+ * boost budget of injections that start from now on. */
+void inj_set_rail(inj_t *s, float v_boost);
 /* A new command for cylinder k (ecu_inj semantics: dur 0 cancels one not
  * yet started; one already open runs to its end). */
 void inj_command(inj_t *s, int k, uint32_t start_us, uint32_t dur_us);
