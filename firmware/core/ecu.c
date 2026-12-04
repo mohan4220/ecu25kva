@@ -54,6 +54,20 @@ static uint32_t ms;
 static ecu_can bam[J1939_BAM_MAX];   /* TP.DT packets still to send */
 static ecu_can tx[J1939_BAM_MAX];    /* scratch for building a response */
 static uint8_t pend_dm1, pend_dm2, pend_dm4, pend_hours;
+enum { PG_EEC1 = 1, PG_ET1 = 2, PG_EFLP1 = 4, PG_IC1 = 8 };
+static uint8_t pend_pg;              /* PG_*: due this ms, by the clock or a request */
+/* acknowledgements to send (J1939-73 5.2.3, 5.7.3); a tool waits for each
+ * answer before asking again, so a few are plenty */
+#define ACKQ_N 4
+typedef struct { uint32_t pgn; uint8_t control, to; } ack_t;
+static ack_t ackq[ACKQ_N];
+static uint8_t ackq_n;
+/* DM1 on a change (J1939-73 5.7.1): the DTCs that last sent one, and when */
+#define DM1_CHG_N 8
+typedef struct { uint32_t spn, at_ms; uint8_t fmi; } dm1_chg_t;
+static dm1_chg_t dm1_chg[DM1_CHG_N];
+static uint8_t carried;              /* some DTC carries a mark from the last cycle (log.h) */
+static uint8_t ran;                  /* the engine reached RUN this ignition cycle */
 static uint8_t bam_n, bam_i;
 static uint8_t bam_wait;             /* ms to the next TP.DT */
 /* the service link: one UDS core behind USB framing and CAN channel 2 */
@@ -82,16 +96,50 @@ static int fault_active(uint32_t spn, uint8_t fmi)
     return 0;
 }
 
+/* A DTC changed state: DM1 goes out now as well as every second, but at
+ * most once a second for any one DTC (J1939-73 5.7.1) -- a change inside
+ * that second waits for the periodic DM1, so a flapping fault cannot
+ * flood the bus. */
+static void dm1_changed(uint32_t spn, uint8_t fmi)
+{
+    int slot = -1;
+    for (int i = 0; i < DM1_CHG_N; i++) {
+        int recent = dm1_chg[i].spn && (ms + ECU_MS_WRAP - dm1_chg[i].at_ms) % ECU_MS_WRAP < 1000;
+        if (recent && dm1_chg[i].spn == spn && dm1_chg[i].fmi == fmi)
+            return;
+        if (!recent && slot < 0)
+            slot = i;
+    }
+    if (slot >= 0)
+        dm1_chg[slot] = (dm1_chg_t){ spn, ms, fmi };
+    pend_dm1 = 1;
+}
+
+/* The fault's monitor has just shown it healthy: a mark it carried from
+ * the last ignition cycle ends, so its next detection is a new occurrence.
+ * Not "fault_drop was called": a debounce that has not decided yet, or a
+ * diagnosis whose conditions are not met, also reads "no fault". */
+static void seen_healthy(uint32_t spn, uint8_t fmi)
+{
+    if (carried && log_dtc_healthy(&img, spn, fmi))
+        carried = log_dtc_carried(&img) > 0;
+}
+
 /* Every fault goes through these two: the active table (DM1) and the
  * stored history (DTC memory) never disagree. */
 static void fault_raise(ecu_io *io, uint32_t spn, uint8_t fmi)
 {
     if (fault_active(spn, fmi))
         return;
-    faults_set(&faults, spn, fmi);
     log_snap s = { io->rpm, io->fuel_mg / FUEL_RATED_MG, io->fuel_mg, sens.val[S_RAIL],
                    sens.val[S_CLT], sens.val[S_OIL], io->v_bat, io->state };
     int r = log_dtc_set(&img, spn, fmi, img.c.ecu_s, &s);
+    const nvm_dtc *d = log_dtc_find(&img, spn, fmi);
+    faults_set(&faults, spn, fmi);
+    faults_oc(&faults, spn, fmi, d ? d->oc : FAULT_OC_NA);   /* DM1 reports the stored count */
+    if (carried)                        /* seen again: a mark it carried is spent */
+        carried = log_dtc_carried(&img) > 0;
+    dm1_changed(spn, fmi);
     if (r == 1)
         save_req = 1;
     if (r)
@@ -103,6 +151,7 @@ static void fault_drop(ecu_io *io, uint32_t spn, uint8_t fmi)
     if (!fault_active(spn, fmi))
         return;
     faults_clear(&faults, spn, fmi);
+    dm1_changed(spn, fmi);
     if (log_dtc_inactive(&img, spn, fmi))
         event(io, EV_DTC_CLEAR, (uint16_t)spn);
 }
@@ -127,7 +176,10 @@ static void reset_all(ecu_io *io)
     gov_reset(&gov, 0, 0);
     rail_reset(&rail);
     memset(&faults, 0, sizeof faults);
-    log_dtc_all_inactive(&img);         /* the latch clears; the history stays */
+    log_dtc_cycle_end(&img, ran);       /* the latch clears; the history stays */
+    carried = log_dtc_carried(&img) > 0;
+    ran = 0;
+    memset(dm1_chg, 0, sizeof dm1_chg);
     underg_reset();
     boostg_reset();
     boostm_reset();
@@ -143,7 +195,8 @@ static void reset_all(ecu_io *io)
     io->egr_duty = 0;
     io->spd_state = SPD_OFF;
     bam_n = bam_i = 0;
-    pend_dm1 = pend_dm2 = pend_dm4 = pend_hours = 0;
+    pend_dm1 = pend_dm2 = pend_dm4 = pend_hours = pend_pg = 0;
+    ackq_n = 0;
     inject_cancel(io->inj);
     io->meter_duty = mu_close_duty(musup.r, io->v_bat);   /* learned ohms, else nominal */
     io->state = mode_cmd(MODE_RESET, 0, 0, 0);
@@ -414,21 +467,37 @@ static int send_tp(ecu_io *io, const ecu_can *f, int n)
 static void send_can(ecu_io *io)
 {
     ecu_can f;
-    if (ms % 20 == 0) {
+    for (uint8_t i = 0; i < ackq_n; i++) {
+        j1939_ack(&f, ackq[i].control, ackq[i].to, ackq[i].pgn);
+        queue(io, &f);
+    }
+    ackq_n = 0;
+    /* each at its own rate, and at once when a request asked for it */
+    if (ms % 20 == 0)
+        pend_pg |= PG_EEC1;
+    if (ms % 500 == 0)
+        pend_pg |= PG_EFLP1;
+    if (ms % 1000 == 0) {
+        pend_pg |= PG_ET1 | PG_IC1;
+        pend_dm1 = 1;
+    }
+    if (pend_pg & PG_EEC1) {
         j1939_eec1(&f, io->rpm);
         queue(io, &f);
     }
-    if (ms % 500 == 0) {
+    if (pend_pg & PG_EFLP1) {
         j1939_eflp1(&f, sens.val[S_OIL], !sens.fmi[S_OIL], io->clt_low);
         queue(io, &f);
     }
-    if (ms % 1000 == 0) {
+    if (pend_pg & PG_ET1) {
         j1939_et1(&f, sens.val[S_CLT], !sens.fmi[S_CLT]);
         queue(io, &f);
+    }
+    if (pend_pg & PG_IC1) {
         j1939_ic1(&f, bts.val, !bts.fmi);
         queue(io, &f);
-        pend_dm1 = 1;
     }
+    pend_pg = 0;
     if (ms % 10000 == 0 || pend_hours) {   /* HOURS: on request, and every 10 s (U4) */
         j1939_hours(&f, img.c.engine_s);
         queue(io, &f);
@@ -437,7 +506,7 @@ static void send_can(ecu_io *io)
     /* DM1 first: a tool polling DM2/DM4 must never starve the controller of faults */
     if (pend_dm1 && send_tp(io, tx, j1939_dm1(tx, J1939_BAM_MAX, &faults, fault_lamps(&faults))))
         pend_dm1 = 0;
-    if (!pend_dm1 && pend_dm2 && send_tp(io, tx, j1939_dm2(tx, J1939_BAM_MAX, &img)))
+    if (!pend_dm1 && pend_dm2 && send_tp(io, tx, j1939_dm2(tx, J1939_BAM_MAX, &img, fault_lamps(&faults))))
         pend_dm2 = 0;
     if (!pend_dm1 && pend_dm4 && send_tp(io, tx, j1939_dm4(tx, J1939_BAM_MAX, &img)))
         pend_dm4 = 0;
@@ -451,18 +520,43 @@ static void send_can(ecu_io *io)
     }
 }
 
+static void ack(ecu_io *io, uint8_t control, uint8_t to, uint32_t pgn)
+{
+    if (ackq_n < ACKQ_N)
+        ackq[ackq_n++] = (ack_t){ pgn, control, to };
+    else
+        io->can_drops++;
+}
+
+/* A request (PGN 59904) to us or to all, answered at the next tick
+ * (J1939-73 5.2.3): with the data; one addressed to us for a PG we do not
+ * have, with a NACK; a DM3 clear asked of us, with an ACK (5.7.3). A
+ * request to all is never acknowledged, either way. */
 void ecu_can_rx(ecu_io *io, const ecu_can *f)
 {
-    switch (j1939_request_pgn(f, J1939_SA)) {
+    uint32_t pgn = j1939_request_pgn(f, J1939_SA);
+    uint8_t to_us = (uint8_t)(f->id >> 8) == J1939_SA, from = (uint8_t)f->id;
+    switch (pgn) {
+    case 0: break;                      /* not a request to us */
+    case PGN_DM1: pend_dm1 = 1; break;
     case PGN_DM2: pend_dm2 = 1; break;
     case PGN_DM4: pend_dm4 = 1; break;
     case PGN_HOURS: pend_hours = 1; break;
+    case PGN_EEC1: pend_pg |= PG_EEC1; break;
+    case PGN_ET1: pend_pg |= PG_ET1; break;
+    case PGN_EFLP1: pend_pg |= PG_EFLP1; break;
+    case PGN_IC1: pend_pg |= PG_IC1; break;
     case PGN_DM3:
-        /* ponytail: no J1939-21 ACK; add one if U4 shows the DSE waits for it */
         event(io, EV_DM3_CLEAR, (uint16_t)log_dm3_clear(&img));
+        carried = log_dtc_carried(&img) > 0;
         save_req = 1;
+        if (to_us)
+            ack(io, ACK_POSITIVE, from, pgn);
         break;
-    default: break;
+    default:
+        if (to_us)
+            ack(io, ACK_NEGATIVE, from, pgn);
+        break;
     }
 }
 
@@ -731,6 +825,12 @@ void ecu_tick_1ms(ecu_io *io, uint32_t t_us)
     io->rpm = rpm;
     check(io, rpm);
     underspeed(io, rpm);
+    if (io->state == ECU_RUN) {         /* running: no shutdown monitor has tripped */
+        ran = 1;
+        seen_healthy(SPN_SPEED, 0);
+        seen_healthy(SPN_POS, 2);
+        seen_healthy(SPN_BOOST_RAIL, FMI_HIGH_SEVERE);
+    }
 
     /* the speed states pick what the governor aims for (idle or rated) */
     uint8_t idle, spd;
@@ -791,8 +891,9 @@ void ecu_nvm_load(ecu_io *io, const void *slot_a, const void *slot_b, uint32_t l
         event(io, EV_NVM_RESET, 0);
     } else {
         memcpy(&img, pick ? slot_b : slot_a, sizeof img);
-        log_dtc_all_inactive(&img);     /* after power-up nothing is active until seen again */
+        log_dtc_power_up(&img);         /* after power-up nothing is active until seen again */
     }
+    carried = log_dtc_carried(&img) > 0;
     if (io->reset_cause == 1) {
         /* a hang is the evidence most worth keeping: save it, but through
          * the rate limit, so a boot loop cannot wear the flash out */

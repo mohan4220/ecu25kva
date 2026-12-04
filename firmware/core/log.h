@@ -18,13 +18,29 @@ typedef struct { float rpm, load_frac, fuel_mg, rail_bar, clt_c, oil_kpa, v_bat;
 #define DTC_USED 0x02
 #define DTC_SET_LOGGED 0x04          /* set already logged this ignition cycle */
 #define DTC_CLR_LOGGED 0x08          /* clear already logged this ignition cycle */
+#define DTC_STATE_SHIFT 4            /* bits 4-6: the ECU state at the first occurrence */
+#define DTC_STATE_MASK 0x07
+/* Active when an ignition cycle ended and not seen healthy since: seen
+ * again, it is the same occurrence -- a key-off and key-on alone never add
+ * one (J1939-73 5.7.1.12, decisions log 47). "Seen healthy" is a whole run
+ * without it, or (log_dtc_healthy) a monitor that has just shown it. */
+#define DTC_CARRIED 0x80
 #define DTC_OC_MAX 126
 
 /* 1 = first occurrence ever, 2 = first this ignition cycle (log it), 0 = neither.
- * Logging once per cycle keeps a flapping sensor from flooding the event log. */
+ * Logging once per cycle keeps a flapping sensor from flooding the event log.
+ * The occurrence count rises only when it comes back after being seen healthy. */
 int  log_dtc_set(nvm_image *m, uint32_t spn, uint8_t fmi, uint32_t t_s, const log_snap *s);
 int  log_dtc_inactive(nvm_image *m, uint32_t spn, uint8_t fmi);   /* 1 = first clear this cycle */
-void log_dtc_all_inactive(nvm_image *m);      /* also starts a new cycle for logging */
+/* An ignition cycle ended (the latch clears): the active become inactive and
+ * carried. A mark not seen again this cycle is dropped if the engine ran --
+ * its monitors had their chance -- and kept if it never ran. */
+void log_dtc_cycle_end(nvm_image *m, int ran);
+/* Loaded after power-up: anything still active (the power went mid-cycle) is
+ * carried; the marks the last cycle's end left are kept. */
+void log_dtc_power_up(nvm_image *m);
+int  log_dtc_healthy(nvm_image *m, uint32_t spn, uint8_t fmi);    /* 1 = a carried mark ended */
+int  log_dtc_carried(const nvm_image *m);                         /* how many are carried */
 int  log_dm3_clear(nvm_image *m);
 const nvm_dtc *log_dtc_find(const nvm_image *m, uint32_t spn, uint8_t fmi);
 

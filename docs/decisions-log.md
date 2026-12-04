@@ -2943,6 +2943,85 @@ the cold, would bring it closer.
 
 ---
 
+## 47. J1939 diagnostics, checked against J1939-73: five fixes (4 December)
+
+The owner supplied SAE J1939-73, "Application Layer – Diagnostics", July
+2013 edition, unsure whether it was genuine. It is: SAE lists that
+edition; 56 of its 57 message numbers agree with their own PF/PS fields
+(Table 4 prints DM3 as 62228, a typo for 65228); and our encoder already
+reproduced its worked examples byte for byte. The copy is licensed to a
+person at another company, so it stays out of git; the notes are in
+`refs/j1939-73-notes.md`.
+
+The owner then asked to "use the 2024" edition (Revised December 2024,
+the current one). SAE sells it; it is not available here, and SAE's free
+pages do not list what changed. **Fixes 1-3 were confirmed current**
+against AUTOSAR's free J1939 specifications, release R24-11 (27 Nov
+2024): the diagnostics manager (DM1 "periodically and on change"; NACK
+for an unsupported request; ACK after a DM3 clear; DM2 under the current
+lamps) and the request manager (the acknowledgement goes to the global
+address and names the requester). **Fixes 4-5 rest on the 2013 text
+alone** until the 2024 edition is bought. The owner: "go ahead", then
+"and fix 4,5 also".
+
+| # | J1939-73 says | Before | Now |
+|---|---|---|---|
+| 1 | A request addressed to us is always answered: the data, or a NACK for a PG we lack (§5.2.3). A DM3 clear asked of us is acknowledged (§5.7.3). A request to all is never acknowledged | Answered DM2, DM4 and hours; silent otherwise; no acknowledgement after DM3 | Also answers DM1, EEC1, ET1, EFL/P1 and IC1. Anything else asked of 234 gets a NACK; DM3 asked of 234 gets an ACK |
+| 2 | DM1 every second **and on a change**; at most one change message per DTC per second (§5.7.1) | Every second only | Also on a change, at most once a second per fault. A shutdown's Protect lamp now reaches the DSE at once instead of up to 1 s later |
+| 3 | DM2's lamps are those lit now (§5.7.2) | Always "all off" | The lamps lit now |
+| 4 | The occurrence count is 2 on the second occurrence, and a key-off and key-on alone never raise it (§5.7.1.12) | DM1 always 1; the stored count rose at every power-up while a fault persisted | DM1 reports the stored count (127, "not available", if the memory had no room). The stored count rises only when a fault comes back after being seen healthy |
+| 5 | A failed sensor's value is sent as the "error indicator" (Appendix A, FMI 3-6) | 0xFF, "not available" | 0xFE, "error": ET1 (coolant), EFL/P1 (oil pressure), IC1 (charge air). The J1939 model changed and was regenerated |
+
+**The acknowledgement** is PGN 59392 to all (address 255): byte 1 the
+control (0 ACK, 1 NACK), byte 2 the group function and bytes 3-4
+reserved (all 0xFF), byte 5 the requester's address, bytes 6-8 the PGN
+asked for. This is J1939-21's layout as AUTOSAR's request manager and an
+open-source J1939 stack give it; check it against J1939-21 when bought.
+
+**How fix 4 decides "seen healthy".** A fault still active when an
+ignition cycle ends is **carried**: a new bit in the stored status (bit 7;
+the state field narrows to bits 4-6, which holds all five states, so the
+image layout is unchanged). Seen again before it is seen healthy, it is
+the same occurrence. "Seen healthy" means:
+- a whole ignition cycle in which the engine ran (reached RUN) without the
+  fault coming back. A cycle in which the engine never ran keeps the mark;
+- for the shutdown faults (190/0 overspeed, 636/2 crank position, 520192/0
+  boost rail), reaching RUN: no shutdown monitor has tripped.
+
+"The monitor reports no fault" is **not** used. A debounce that has not
+decided yet reports no fault, and so does a diagnosis whose conditions
+are not met. A first version used it, and two of the new tests failed on
+exactly that (a sensor open across a key cycle, and one open at a power
+loss).
+
+**The limit:** a fault that clears and comes back within the next cycle,
+with no run in between to show it healthy, keeps its old count. Counts
+can fall one short; they never inflate.
+
+**Found on the way:** DM1's buffer held 8 faults, but the fault table
+holds 16 (`FAULTS_MAX`). With more than 8 active at once it would have
+written past its buffer. It is now sized to the table, and a test sends a
+full table.
+
+**Proof:**
+- 12 new unit tests, and 4 existing ones updated to the new behaviour.
+  Before the code, 20 checks failed, each for the expected reason; after
+  it, none, on both builds (hand-written and model-generated). Two
+  exceptions, plainly: the overspeed-twice test passed from the start
+  (it guards that a repeated trip still counts once fix 4 is in), and the
+  fault-memory and full-DM1 tests were written after the code; the
+  breakages below are what show they can fail.
+- 15 deliberate breakages in a copy, one per safeguard, each caught.
+- The J1939 model regenerated: the back-to-back check finds its frames
+  identical to the hand-written C, failed-sensor cases included.
+
+**Not changed:** the source address (234), the address claim and our own
+J1939 identity (NAME) remain open (`refs/field-evidence-2026-12-02.md`).
+Until the address claim is built, a request for it (PGN 60928) asked of
+234 gets a NACK.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

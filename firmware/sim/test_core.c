@@ -230,7 +230,7 @@ static void test_sens_aux_bts(void)
     j1939_ic1(&f, 55.0f, 1);
     CHECK(((f.id >> 8) & 0xFFFF) == 65270 && f.data[2] == 95 && f.data[0] == 0xFF);
     j1939_ic1(&f, 55.0f, 0);
-    CHECK(f.data[2] == 0xFF);
+    CHECK(f.data[2] == 0xFE);                    /* a failed sensor: "error", J1939-73 App. A */
 }
 
 static void test_sens_5v_short(void)
@@ -378,11 +378,13 @@ static void test_et1(void)
     j1939_et1(&f, 90, 1);
     CHECK(f.id == 0x18FEEEEAu && f.data[0] == 130);
     j1939_et1(&f, 90, 0);
-    CHECK(f.data[0] == 0xFF);
+    CHECK(f.data[0] == 0xFE);                    /* a failed sensor: "error", J1939-73 App. A */
     j1939_eflp1(&f, 400, 1, 0);                  /* level OK: SPN 111 at 100 % */
     CHECK(f.id == 0x18FEEFEAu && f.data[3] == 100 && f.data[7] == 250);
     j1939_eflp1(&f, 400, 1, 1);                  /* level low: 0 % */
     CHECK(f.data[7] == 0);
+    j1939_eflp1(&f, 400, 0, 0);                  /* oil sensor failed */
+    CHECK(f.data[3] == 0xFE && f.data[0] == 0xFF);
 }
 
 static void test_dm1_single(void)
@@ -1564,14 +1566,16 @@ static void test_dtc_first_and_count(void)
     log_snap s1 = { 1000, 0.5f, 17, 1000, 85, 400, 24.0f, ECU_RUN };
     log_snap s2 = s1; s2.rpm = 2000;
     CHECK(log_dtc_set(&na, 110, 3, 5, &s1) == 1);
-    CHECK(log_dtc_set(&na, 110, 3, 9, &s2) == 0);
+    CHECK(log_dtc_set(&na, 110, 3, 9, &s2) == 0);   /* still active: the same occurrence */
     const nvm_dtc *d = log_dtc_find(&na, 110, 3);
-    CHECK(d && d->oc == 2 && d->rpm == 1000 && d->first_s == 5 && d->last_s == 9);
+    CHECK(d && d->oc == 1 && d->rpm == 1000 && d->first_s == 5 && d->last_s == 9);
     CHECK(d && d->load_pct == 50 && d->fuel_q == 68 && d->clt_p40 == 125 && d->oil_q == 100 && d->vbat_q == 120);
     CHECK(d && (d->status & 1) && (d->status >> 4) == ECU_RUN);
     log_dtc_inactive(&na, 110, 3);
     d = log_dtc_find(&na, 110, 3);
     CHECK(d && !(d->status & 1));
+    log_dtc_set(&na, 110, 3, 12, &s2);           /* back after being seen healthy: the second */
+    CHECK(d && d->oc == 2);
 }
 
 static void test_dtc_full(void)
@@ -1689,9 +1693,63 @@ static void test_dm2_empty(void)
 {
     nvm_fresh(&na);
     ecu_can f[4];
-    CHECK(j1939_dm2(f, 4, &na) == 1);
+    CHECK(j1939_dm2(f, 4, &na, LAMP_RED | LAMP_PROTECT) == 1);
     CHECK((f[0].id >> 8 & 0xFFFF) == 0xFECB);
+    CHECK(f[0].data[0] == (LAMP_RED | LAMP_PROTECT) && f[0].data[1] == 0xFF);
     CHECK(f[0].data[2] == 0 && f[0].data[3] == 0 && f[0].data[4] == 0 && f[0].data[5] == 0);
+}
+
+/* J1939-73 5.7.1.12 in the fault memory itself (decisions log 47) */
+static void test_dtc_carried(void)
+{
+    nvm_fresh(&na);
+    log_snap z = { 0 }; z.state = ECU_RUN;
+    log_dtc_set(&na, 110, 3, 1, &z);
+    log_dtc_cycle_end(&na, 1);                    /* the ignition cycle ended with it active */
+    const nvm_dtc *d = log_dtc_find(&na, 110, 3);
+    CHECK(d && !(d->status & DTC_ACTIVE) && (d->status & DTC_CARRIED) && log_dtc_carried(&na) == 1);
+    CHECK((d->status >> DTC_STATE_SHIFT & DTC_STATE_MASK) == ECU_RUN);
+    static ecu_can f[48];
+    j1939_dm4(f, 48, &na);
+    CHECK(f[0].data[1] == 18 && f[3].data[4] == ECU_RUN);  /* DM4's state byte: not the mark */
+    log_dtc_set(&na, 110, 3, 2, &z);              /* seen again first: the same occurrence */
+    CHECK(d->oc == 1 && (d->status & DTC_ACTIVE) && !(d->status & DTC_CARRIED));
+    log_dtc_cycle_end(&na, 1);
+    CHECK(log_dtc_healthy(&na, 110, 3) == 1 && log_dtc_healthy(&na, 110, 3) == 0);
+    log_dtc_set(&na, 110, 3, 3, &z);              /* shown healthy first: a new one */
+    CHECK(d->oc == 2);
+    log_dtc_cycle_end(&na, 0);                    /* carried ... */
+    log_dtc_cycle_end(&na, 0);                    /* ... through a cycle the engine never ran */
+    CHECK(d->status & DTC_CARRIED);
+    log_dtc_cycle_end(&na, 1);                    /* a whole run without it: healthy */
+    CHECK(!(d->status & DTC_CARRIED) && log_dtc_carried(&na) == 0);
+    log_dtc_set(&na, 110, 3, 4, &z);
+    CHECK(d->oc == 3);
+    log_dtc_cycle_end(&na, 1);                    /* a normal key-off: carried and saved ... */
+    log_dtc_power_up(&na);                        /* ... and the mark survives the power-up */
+    CHECK((d->status & DTC_CARRIED) && !(d->status & DTC_ACTIVE));
+    log_dtc_set(&na, 100, 4, 5, &z);              /* the power went with 100/4 active */
+    log_dtc_power_up(&na);
+    CHECK(log_dtc_carried(&na) == 2);
+    CHECK(log_dm3_clear(&na) == 2 && log_dtc_carried(&na) == 0);
+}
+
+/* A full fault table (FAULTS_MAX DTCs) goes out whole in one DM1 BAM */
+static void test_dm1_full_table(void)
+{
+    faults_t t; memset(&t, 0, sizeof t);
+    for (uint32_t i = 0; i < FAULTS_MAX; i++)
+        faults_set(&t, 600 + i, 4);
+    static ecu_can f[J1939_BAM_MAX];
+    int n = j1939_dm1(f, J1939_BAM_MAX, &t, LAMP_AMBER);
+    int bytes = 2 + 4 * FAULTS_MAX;
+    CHECK(n == 1 + (bytes + 6) / 7 && f[0].data[1] == bytes);
+    uint8_t got[2 + 4 * FAULTS_MAX];
+    for (int p = 1; p < n; p++)
+        for (int k = 0; k < 7 && 7 * (p - 1) + k < bytes; k++)
+            got[7 * (p - 1) + k] = f[p].data[1 + k];
+    uint32_t last = got[bytes - 4] | (uint32_t)got[bytes - 3] << 8;
+    CHECK(last == 600 + FAULTS_MAX - 1 && (got[bytes - 2] & 0x1F) == 4);
 }
 
 static void test_dm4_layout(void)
@@ -1757,6 +1815,213 @@ static void test_ecu_load_marks_inactive(void)
     ecu_nvm_load(&io, &na, NULL, sizeof na);
     const nvm_dtc *d = log_dtc_find(live(), SPN_SPEED, 0);
     CHECK(d && !(d->status & DTC_ACTIVE));    /* nothing is active until detected again */
+}
+
+/* ---- J1939-73 conformance (decisions log 47) ---- */
+
+/* A request (PGN 59904) from a tool at address 1 to `da`: 234 = us, 0xFF = all */
+static ecu_can req_pgn(uint32_t pgn, uint8_t da)
+{
+    ecu_can r = { 0x18EA0001u | (uint32_t)da << 8, 3,
+                  { (uint8_t)pgn, (uint8_t)(pgn >> 8), (uint8_t)(pgn >> 16) } };
+    return r;
+}
+
+static int acks_seen;                /* acknowledgements (PGN 59392) passed by await_id */
+
+/* Tick until a frame with identifier `id` goes out: its tick (1..n), else 0 */
+static int await_id(ecu_io *io, uint32_t id, int n, ecu_can *got)
+{
+    for (int i = 1; i <= n; i++) {
+        ticks(io, 1, 0);
+        int hit = -1;
+        for (int k = 0; k < io->can_n; k++) {
+            acks_seen += io->can[k].id == 0x18E8FFEAu && id != 0x18E8FFEAu;
+            if (hit < 0 && io->can[k].id == id)
+                hit = k;
+        }
+        if (hit >= 0 && got)
+            *got = io->can[hit];
+        io->can_n = 0;
+        if (hit >= 0)
+            return i;
+    }
+    return 0;
+}
+
+/* A DM1 going out: a single frame, or a BAM announcing one */
+static int is_dm1(const ecu_can *f)
+{
+    return f->id == 0x18FECAEAu
+        || (f->id == 0x1CECFFEAu && f->data[0] == 32 && f->data[5] == 0xCA && f->data[6] == 0xFE);
+}
+
+static void ign_cycle(ecu_io *io)    /* ignition off until the latch clears, then on */
+{
+    io->ignition = 0;
+    ticks(io, ECU_STOPPED_MS + IGN_OFF_MS + 100, 1);
+    io->ignition = 1;
+    ticks(io, 1, 1);
+}
+
+static void test_j1939_nack_unsupported(void)          /* J1939-73 5.2.3 */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 10, 1);
+    ecu_can a = { 0 }, r = req_pgn(0xFECE, 234);        /* DM5: not supported here */
+    ecu_can_rx(&io, &r);
+    CHECK(await_id(&io, 0x18E8FFEAu, 5, &a) > 0);        /* to all, naming the requester */
+    const uint8_t nack[8] = { 1, 0xFF, 0xFF, 0xFF, 0x01, 0xCE, 0xFE, 0x00 };
+    CHECK(a.len == 8 && memcmp(a.data, nack, 8) == 0);
+    r = req_pgn(0xFECE, 0xFF);                           /* asked of all: never refused */
+    ecu_can_rx(&io, &r);
+    CHECK(await_id(&io, 0x18E8FFEAu, 20, NULL) == 0);
+}
+
+static void test_j1939_dm3_acknowledged(void)          /* J1939-73 5.7.3 */
+{
+    ecu_io io; ecu_up(&io);
+    io.v_oil = 0.1f; ticks(&io, 150, 1);
+    io.v_oil = 0.5f; ticks(&io, 150, 1);                 /* 100/4 now previously active */
+    ecu_can a = { 0 }, r = req_pgn(0xFECC, 234);
+    ecu_can_rx(&io, &r);
+    CHECK(log_dtc_find(live(), 100, 4) == NULL);
+    CHECK(await_id(&io, 0x18E8FFEAu, 5, &a) > 0);
+    const uint8_t ack[8] = { 0, 0xFF, 0xFF, 0xFF, 0x01, 0xCC, 0xFE, 0x00 };
+    CHECK(memcmp(a.data, ack, 8) == 0);
+    r = req_pgn(0xFECC, 0xFF);                           /* asked of all: cleared, not acknowledged */
+    ecu_can_rx(&io, &r);
+    CHECK(await_id(&io, 0x18E8FFEAu, 20, NULL) == 0);
+}
+
+static void test_j1939_requests_answered(void)         /* J1939-73 5.2.3, 5.7.1 */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 1001, 1);                                 /* just past the periodic frames */
+    acks_seen = 0;
+    const uint32_t pg[5] = { 0xFECA, 0xFEEE, 0xFEEF, 0xFEF6, 0xF004 };   /* DM1 ET1 EFL/P1 IC1 EEC1 */
+    const uint32_t id[5] = { 0x18FECAEAu, 0x18FEEEEAu, 0x18FEEFEAu, 0x18FEF6EAu, 0x0CF004EAu };
+    for (int i = 0; i < 5; i++) {
+        ecu_can r = req_pgn(pg[i], 234);
+        ecu_can_rx(&io, &r);
+        CHECK(await_id(&io, id[i], 2, NULL) > 0);
+    }
+    CHECK(acks_seen == 0);                               /* answered, none refused */
+}
+
+static void test_j1939_dm2_lamps_now(void)             /* J1939-73 5.7.2 */
+{
+    ecu_io io; ecu_up(&io);
+    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3 active: amber */
+    ecu_can d = { 0 }, r = req_pgn(0xFECB, 234);
+    ecu_can_rx(&io, &r);
+    CHECK(await_id(&io, 0x18FECBEAu, 5, &d) > 0);
+    CHECK(d.data[0] == LAMP_AMBER);
+}
+
+static void test_j1939_dm1_on_change(void)             /* J1939-73 5.7.1 */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 1001, 1);                                 /* just past a periodic DM1 */
+    io.v_clt = 4.95f;                                    /* 110/3 after SENS_FAULT_MS */
+    int at = 0;
+    for (int i = 1; i < 900 && !at; i++) {
+        ticks(&io, 1, 0);
+        for (int k = 0; k < io.can_n; k++)
+            if (io.can[k].id == 0x18FECAEAu && io.can[k].data[2] == 110 && (io.can[k].data[4] & 0x1F) == 3)
+                at = i;
+        io.can_n = 0;
+    }
+    CHECK(at > 0 && at <= SENS_FAULT_MS + 5);            /* with the change, not at the next second */
+}
+
+static void test_j1939_dm1_change_limited(void)        /* 5.7.1: at most once per DTC per second */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 1001, 1);
+    int dm1 = 0;
+    for (int i = 1; i <= 990; i++) {                     /* ends before the next periodic DM1 */
+        if (i == 1)   io.v_clt = 4.95f;                  /* 110/3 rises at ~100: a DM1 */
+        if (i == 300) io.v_clt = 2.5f;                   /* and falls at ~400: in its second, none */
+        if (i == 500) io.v_oil = 0.1f;                   /* 100/4 rises at ~600: another DTC, a DM1 */
+        if (i == 650) io.v_clt = 4.95f;                  /* 110/3 again at ~750: none */
+        ticks(&io, 1, 0);
+        for (int k = 0; k < io.can_n; k++)
+            dm1 += is_dm1(&io.can[k]);
+        io.can_n = 0;
+    }
+    CHECK(dm1 == 2);
+}
+
+static void test_j1939_oc_key_cycle(void)              /* J1939-73 5.7.1.12 */
+{
+    ecu_io io; ecu_up(&io);
+    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3: the first occurrence */
+    ign_cycle(&io);                                      /* the circuit stays open */
+    CHECK(io.state == ECU_WAIT);
+    ticks(&io, 150, 1);                                  /* seen again: still the same occurrence */
+    const nvm_dtc *d = log_dtc_find(live(), 110, 3);
+    CHECK(d && (d->status & DTC_ACTIVE) && d->oc == 1);
+}
+
+static void test_j1939_oc_after_heal(void)             /* 5.7.1.12: healthy, then back: 2, in DM1 too */
+{
+    ecu_io io; ecu_up(&io);
+    io.v_clt = 4.95f; ticks(&io, 150, 1);
+    io.v_clt = 2.5f;  ticks(&io, 150, 1);                /* seen healthy: previously active */
+    io.v_clt = 4.95f;
+    ecu_can d = { 0 };
+    int got = 0;
+    for (int i = 0; i < 1100 && !got; i++) {
+        ticks(&io, 1, 0);
+        for (int k = 0; k < io.can_n; k++)
+            if (io.can[k].id == 0x18FECAEAu && io.can[k].data[2] == 110) {
+                d = io.can[k];
+                got = 1;
+            }
+        io.can_n = 0;
+    }
+    CHECK(got && (d.data[5] & 0x7F) == 2);
+    const nvm_dtc *s = log_dtc_find(live(), 110, 3);
+    CHECK(s && s->oc == 2);
+}
+
+static void test_j1939_oc_power_loss(void)             /* 5.7.1.12: still there after a power loss */
+{
+    ecu_io io; ecu_up(&io);
+    nvm_fresh(&na);
+    log_snap z = { 0 };
+    log_dtc_set(&na, 110, 3, 1, &z);                     /* active when the power went */
+    nvm_seal(&na);
+    ecu_nvm_load(&io, &na, NULL, sizeof na);
+    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* still open */
+    const nvm_dtc *d = log_dtc_find(live(), 110, 3);
+    CHECK(d && d->oc == 1);
+}
+
+static void overspeed(ecu_io *io, uint32_t *t, int *tooth)
+{
+    for (float rpm = 1500; rpm < 1700 && io->state == ECU_RUN; rpm += 1)
+        ecu_spin(io, rpm, 1, t, tooth, 0);
+    tick_t = *t;
+}
+
+static void test_j1939_oc_trip_again(void)            /* 5.7.1.12: a trip after a normal run counts */
+{
+    ecu_io io; uint32_t t; int tooth;
+    ecu_running(&io, &t, &tooth);
+    overspeed(&io, &t, &tooth);
+    CHECK(io.state == ECU_SHUTDOWN);
+    ign_cycle(&io);
+    t = tick_t;                                          /* crank and run up again: RUN is healthy */
+    ecu_spin(&io, 300, 174, &t, &tooth, 1);
+    for (float rpm = 300; rpm < 1500; rpm *= 1.02f)
+        ecu_spin(&io, rpm, 1, &t, &tooth, 1);
+    ecu_spin(&io, 1500, 116, &t, &tooth, 1);
+    CHECK(io.state == ECU_RUN);
+    overspeed(&io, &t, &tooth);
+    const nvm_dtc *d = log_dtc_find(live(), SPN_SPEED, 0);
+    CHECK(d && d->oc == 2);
 }
 
 /* ---- final review: production logging ---- */
@@ -2517,10 +2782,22 @@ int main(void)
     test_request_parse();
     test_hours();
     test_dm2_empty();
+    test_dtc_carried();
+    test_dm1_full_table();
     test_dm4_layout();
     test_ecu_dm3_request();
     test_ecu_dm2_waits_for_bam();
     test_ecu_load_marks_inactive();
+    test_j1939_nack_unsupported();
+    test_j1939_dm3_acknowledged();
+    test_j1939_requests_answered();
+    test_j1939_dm2_lamps_now();
+    test_j1939_dm1_on_change();
+    test_j1939_dm1_change_limited();
+    test_j1939_oc_key_cycle();
+    test_j1939_oc_after_heal();
+    test_j1939_oc_power_loss();
+    test_j1939_oc_trip_again();
     test_ecu_flapping_sensor_keeps_log();
     test_ecu_dm1_not_starved();
     test_ecu_wdg_reset_saved();

@@ -1,5 +1,6 @@
 #include <string.h>
 #include "j1939.h"
+#include "log.h"
 
 uint32_t j1939_id(uint8_t prio, uint32_t pgn, uint8_t sa)
 {
@@ -14,11 +15,12 @@ static void blank(ecu_can *f, uint8_t prio, uint32_t pgn)
 }
 
 #ifndef ECU_MODEL    /* else generated: model/ecu_j1939.slx, via model_glue.c */
+#define J1939_ERROR 0xFE             /* a byte's "error indicator" (J1939-71) */
 static uint8_t byte_clamp(float x) { return x < 0 ? 0 : x > 250 ? 250 : (uint8_t)(x + 0.5f); }
 
 void j1939_eec1(ecu_can *f, float rpm)
 {
-    blank(f, 3, 61444);
+    blank(f, 3, PGN_EEC1);
     float r = rpm < 0 ? 0 : rpm > 8031 ? 8031 : rpm;
     uint16_t raw = (uint16_t)(r / 0.125f + 0.5f);
     f->data[3] = raw & 0xFF;
@@ -27,16 +29,14 @@ void j1939_eec1(ecu_can *f, float rpm)
 
 void j1939_et1(ecu_can *f, float clt_c, int valid)
 {
-    blank(f, 6, 65262);
-    if (valid)
-        f->data[0] = byte_clamp(clt_c + 40);
+    blank(f, 6, PGN_ET1);
+    f->data[0] = valid ? byte_clamp(clt_c + 40) : J1939_ERROR;
 }
 
 void j1939_eflp1(ecu_can *f, float oil_kpa, int valid, int clt_low)
 {
-    blank(f, 6, 65263);
-    if (valid)
-        f->data[3] = byte_clamp(oil_kpa / 4);
+    blank(f, 6, PGN_EFLP1);
+    f->data[3] = valid ? byte_clamp(oil_kpa / 4) : J1939_ERROR;
     f->data[7] = clt_low ? 0 : 250;      /* SPN 111, 0.4 %/bit: pin 43 (log 35) */
 }
 
@@ -44,11 +44,20 @@ void j1939_eflp1(ecu_can *f, float oil_kpa, int valid, int clt_low)
  * offset -40. The rest stays "not available". */
 void j1939_ic1(ecu_can *f, float intake_c, int valid)
 {
-    blank(f, 6, 65270);
-    if (valid)
-        f->data[2] = byte_clamp(intake_c + 40);
+    blank(f, 6, PGN_IC1);
+    f->data[2] = valid ? byte_clamp(intake_c + 40) : J1939_ERROR;
 }
 #endif
+
+void j1939_ack(ecu_can *f, uint8_t control, uint8_t requester, uint32_t pgn)
+{
+    blank(f, 6, 0xE8FF);                 /* PGN 59392, to the global address */
+    f->data[0] = control;                /* bytes 2-4: group function, reserved: 0xFF */
+    f->data[4] = requester;
+    f->data[5] = (uint8_t)pgn;
+    f->data[6] = (uint8_t)(pgn >> 8);
+    f->data[7] = (uint8_t)(pgn >> 16);
+}
 
 int j1939_tp(ecu_can *out, int max, uint8_t prio, uint32_t pgn, const uint8_t *buf, int n)
 {
@@ -87,18 +96,18 @@ static int put_dtc(uint8_t *b, uint32_t spn, uint8_t fmi, uint8_t oc)
 
 int j1939_dm1(ecu_can *out, int max, const faults_t *t, uint8_t lamps)
 {
-    uint8_t buf[2 + 4 * 8] = { lamps, 0xFF };
+    uint8_t buf[2 + 4 * FAULTS_MAX] = { lamps, 0xFF };
     int n = 2;
     for (int i = 0; i < t->n; i++)
         n += put_dtc(buf + n, t->f[i].spn, t->f[i].fmi, t->f[i].oc);
     if (t->n == 0)                       /* no active faults: an all-zero DTC */
         n += put_dtc(buf + n, 0, 0, 0);
-    return j1939_tp(out, max, 6, 65226, buf, n);
+    return j1939_tp(out, max, 6, PGN_DM1, buf, n);
 }
 
-int j1939_dm2(ecu_can *out, int max, const nvm_image *m)
+int j1939_dm2(ecu_can *out, int max, const nvm_image *m, uint8_t lamps)
 {
-    uint8_t buf[2 + 4 * NVM_DTCS] = { 0x00, 0xFF };
+    uint8_t buf[2 + 4 * NVM_DTCS] = { lamps, 0xFF };
     int n = 2;
     for (int i = 0; i < NVM_DTCS; i++) {
         const nvm_dtc *d = &m->dtc[i];
@@ -136,7 +145,7 @@ int j1939_dm4(ecu_can *out, int max, const nvm_image *m)
         b[14] = d->rail_bar >> 8;
         b[15] = d->oil_q;
         b[16] = d->vbat_q;
-        b[17] = d->status >> 4;
+        b[17] = (uint8_t)(d->status >> DTC_STATE_SHIFT & DTC_STATE_MASK);
         n += 18;
     }
     if (n == 0) {                        /* nothing stored: an empty record */

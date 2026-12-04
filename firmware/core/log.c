@@ -77,11 +77,13 @@ int log_dtc_set(nvm_image *m, uint32_t spn, uint8_t fmi, uint32_t t_s, const log
 {
     nvm_dtc *d = find(m, spn, fmi);
     if (d) {
-        if (d->oc < DTC_OC_MAX)
+        /* a new occurrence only after it was seen healthy: not while it is
+         * still active, nor when it outlived an ignition cycle */
+        if (!(d->status & (DTC_ACTIVE | DTC_CARRIED)) && d->oc < DTC_OC_MAX)
             d->oc++;
         d->last_s = t_s;
         int first_this_cycle = !(d->status & DTC_SET_LOGGED);
-        d->status |= DTC_ACTIVE | DTC_SET_LOGGED;
+        d->status = (uint8_t)((d->status & ~DTC_CARRIED) | DTC_ACTIVE | DTC_SET_LOGGED);
         return first_this_cycle ? 2 : 0;
     }
     d = slot_for_new(m);
@@ -90,7 +92,8 @@ int log_dtc_set(nvm_image *m, uint32_t spn, uint8_t fmi, uint32_t t_s, const log
     memset(d, 0, sizeof *d);
     d->spn = spn;
     d->fmi = fmi;
-    d->status = (uint8_t)(DTC_USED | DTC_ACTIVE | DTC_SET_LOGGED | (s->state & 0x0F) << 4);
+    d->status = (uint8_t)(DTC_USED | DTC_ACTIVE | DTC_SET_LOGGED
+                          | (s->state & DTC_STATE_MASK) << DTC_STATE_SHIFT);
     d->oc = 1;
     d->first_s = d->last_s = t_s;
     d->rpm = q16(s->rpm);
@@ -109,14 +112,45 @@ int log_dtc_inactive(nvm_image *m, uint32_t spn, uint8_t fmi)
     if (!d)
         return 0;
     int first_this_cycle = !(d->status & DTC_CLR_LOGGED);
-    d->status = (uint8_t)((d->status & ~DTC_ACTIVE) | DTC_CLR_LOGGED);
+    d->status = (uint8_t)((d->status & ~(DTC_ACTIVE | DTC_CARRIED)) | DTC_CLR_LOGGED);
     return first_this_cycle;
 }
 
-void log_dtc_all_inactive(nvm_image *m)
+void log_dtc_cycle_end(nvm_image *m, int ran)
 {
+    for (int i = 0; i < NVM_DTCS; i++) {
+        nvm_dtc *d = &m->dtc[i];
+        uint8_t carried = (d->status & DTC_ACTIVE) || (!ran && (d->status & DTC_CARRIED)) ? DTC_CARRIED : 0;
+        d->status = (uint8_t)((d->status & ~(DTC_ACTIVE | DTC_CARRIED | DTC_SET_LOGGED | DTC_CLR_LOGGED))
+                              | carried);
+    }
+}
+
+void log_dtc_power_up(nvm_image *m)
+{
+    for (int i = 0; i < NVM_DTCS; i++) {
+        nvm_dtc *d = &m->dtc[i];
+        if (d->status & DTC_ACTIVE)
+            d->status |= DTC_CARRIED;
+        d->status &= (uint8_t)~(DTC_ACTIVE | DTC_SET_LOGGED | DTC_CLR_LOGGED);
+    }
+}
+
+int log_dtc_healthy(nvm_image *m, uint32_t spn, uint8_t fmi)
+{
+    nvm_dtc *d = find(m, spn, fmi);
+    if (!d || !(d->status & DTC_CARRIED))
+        return 0;
+    d->status &= (uint8_t)~DTC_CARRIED;
+    return 1;
+}
+
+int log_dtc_carried(const nvm_image *m)
+{
+    int n = 0;
     for (int i = 0; i < NVM_DTCS; i++)
-        m->dtc[i].status &= (uint8_t)~(DTC_ACTIVE | DTC_SET_LOGGED | DTC_CLR_LOGGED);
+        n += (m->dtc[i].status & (DTC_USED | DTC_CARRIED)) == (DTC_USED | DTC_CARRIED);
+    return n;
 }
 
 int log_dm3_clear(nvm_image *m)

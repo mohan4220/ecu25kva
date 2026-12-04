@@ -13,6 +13,8 @@
 #define LAMP_PROTECT 0x01            /* DM1 byte 1: engine protect lamp on (the DSE shuts down on it) */
 
 uint32_t j1939_id(uint8_t prio, uint32_t pgn, uint8_t sa);
+/* A sensor that has failed sends its bytes as "error", 0xFE, not "not
+ * available", 0xFF (J1939-73 App. A, FMI 3-6; decisions log 47). */
 void j1939_eec1(ecu_can *f, float rpm);
 void j1939_et1(ecu_can *f, float clt_c, int valid);
 /* EFL/P1: oil pressure (SPN 100, byte 4) and the coolant level (SPN 111,
@@ -21,15 +23,27 @@ void j1939_eflp1(ecu_can *f, float oil_kpa, int valid, int clt_low);
 void j1939_ic1(ecu_can *f, float intake_c, int valid);   /* PGN 65270, SPN 105 */
 int  j1939_dm1(ecu_can *out, int max, const faults_t *t, uint8_t lamps);
 
+#define PGN_EEC1 61444u
+#define PGN_ET1 65262u
+#define PGN_EFLP1 65263u
+#define PGN_IC1 65270u
+#define PGN_DM1 65226u
 #define PGN_DM2 65227u
 #define PGN_DM3 65228u
 #define PGN_DM4 65229u
 #define PGN_HOURS 65253u
 #define J1939_BAM_MAX 48             /* frames: TP.CM + up to 47 TP.DT (DM4 needs 42) */
 
+/* Acknowledgement, PGN 59392 (J1939-21): sent to all (address 255),
+ * naming the requester (byte 5) and the PGN asked for (bytes 6-8). */
+#define ACK_POSITIVE 0u
+#define ACK_NEGATIVE 1u
+void j1939_ack(ecu_can *f, uint8_t control, uint8_t requester, uint32_t pgn);
+
 /* n <= 8: one frame; else a BAM (TP.CM then TP.DT). Returns frames, 0 if > max. */
 int  j1939_tp(ecu_can *out, int max, uint8_t prio, uint32_t pgn, const uint8_t *buf, int n);
-int  j1939_dm2(ecu_can *out, int max, const nvm_image *m);   /* previously active DTCs */
+/* previously active DTCs, under the lamps lit now (J1939-73 5.7.2) */
+int  j1939_dm2(ecu_can *out, int max, const nvm_image *m, uint8_t lamps);
 int  j1939_dm4(ecu_can *out, int max, const nvm_image *m);   /* freeze frames */
 void j1939_hours(ecu_can *f, uint32_t engine_s);
 uint32_t j1939_request_pgn(const ecu_can *f, uint8_t sa);    /* 0 unless a request to sa or global */

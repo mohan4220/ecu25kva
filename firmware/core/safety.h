@@ -33,6 +33,10 @@ typedef struct { fault_t f[FAULTS_MAX]; uint8_t n; } faults_t;
 
 int  safety_check(float rpm, uint8_t crank_fault, uint8_t ignition, int running);
 void faults_set(faults_t *t, uint32_t spn, uint8_t fmi);
+/* The occurrence count DM1 reports (J1939-73 5.7.1.12): the fault memory's;
+ * FAULT_OC_NA when it holds no entry for it */
+#define FAULT_OC_NA 127u
+void faults_oc(faults_t *t, uint32_t spn, uint8_t fmi, uint8_t oc);
 void faults_clear(faults_t *t, uint32_t spn, uint8_t fmi);
 /* DM1's lamps for the active faults (j1939.h LAMP_*): red and Protect for
  * a shutdown -- overspeed (190/0), crank position lost (636/any), the boost

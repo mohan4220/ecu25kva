@@ -35,12 +35,18 @@ static int find(const faults_t *t, uint32_t spn, uint8_t fmi)
     return -1;
 }
 
-/* ponytail: occurrence count is always 1; real counting needs NVM (S32K148 port) */
 void faults_set(faults_t *t, uint32_t spn, uint8_t fmi)
 {
     if (find(t, spn, fmi) >= 0 || t->n >= FAULTS_MAX)
         return;
     t->f[t->n++] = (fault_t){ spn, fmi, 1 };
+}
+
+void faults_oc(faults_t *t, uint32_t spn, uint8_t fmi, uint8_t oc)
+{
+    int i = find(t, spn, fmi);
+    if (i >= 0)
+        t->f[i].oc = oc;
 }
 
 void faults_clear(faults_t *t, uint32_t spn, uint8_t fmi)

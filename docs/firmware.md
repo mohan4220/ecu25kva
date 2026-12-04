@@ -299,7 +299,8 @@ on DM1, so a unit that skipped the line says so on the DSE's screen.
   The 100 ms delay only delays the fault code; it never lets a bad value
   through.
 - While a channel is faulted, its default is used for control and
-  "not available" (0xFF) is sent on CAN.
+  "error" (0xFE) is sent on CAN, as J1939-73 asks of a failed sensor
+  (decisions log §47). "Not available" (0xFF) stays for bytes we never send.
 - The coolant low limit is 0.1 V, not 0.2 V. 0.2 V is a real 129 °C, and
   a hot engine must not be mistaken for a shorted sensor.
 
@@ -343,17 +344,26 @@ and runs on feedforward alone (decisions log 25).
 | EEC1 | 61444 | 20 ms | Engine speed (0.125 rpm/bit) |
 | EFL/P1 | 65263 | 500 ms | Oil pressure |
 | ET1 | 65262 | 1 s | Coolant temperature |
-| DM1 | 65226 | 1 s | Active faults and lamps: red + Protect = shutdown fault, amber = sensor fault. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both |
+| IC1 | 65270 | 1 s | Charge-air temperature (pin 79) |
+| DM1 | 65226 | 1 s, and at once on a change | Active faults and lamps: red + Protect = shutdown fault, amber = sensor fault. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both. Each fault's occurrence count is the fault memory's. A change sends DM1 at most once a second per fault; a second change inside that second waits for the next periodic DM1 (J1939-73 §5.7.1) |
 | HOURS | 65253 | 10 s | Engine hours (0.05 h/bit) |
 
-**Sent on request** (a J1939 request addressed to 234 or to everyone):
+**Sent on request** (a J1939 request addressed to 234 or to everyone),
+at the next 1 ms tick:
 
 | Request | PGN | Answer |
 |---|---|---|
-| DM2 | 65227 | Stored (previously active) faults |
-| DM3 | 65228 | Clears stored faults; active faults are untouched |
+| DM1, EEC1, EFL/P1, ET1, IC1 | as above | The message, at once |
+| DM2 | 65227 | Stored (previously active) faults, under the lamps lit now |
+| DM3 | 65228 | Clears stored faults; active faults are untouched. Asked of 234, also an acknowledgement (ACK) |
 | DM4 | 65229 | Fault snapshots: speed, load, coolant, then rail, oil, battery, state |
 | HOURS | 65253 | Engine hours |
+| Anything else | | Asked of 234: a "not supported" acknowledgement (NACK). Asked of everyone: nothing |
+
+The acknowledgement is PGN 59392 (J1939-21), sent to everyone (address
+255): byte 1 is 0 for ACK or 1 for NACK, byte 5 the requester's address,
+bytes 6-8 the PGN asked for; the rest 0xFF. A request to everyone is never
+acknowledged (J1939-73 §5.2.3, §5.7.3; decisions log §47).
 
 **Long messages.** A message longer than 8 bytes goes as a broadcast
 sequence: one announcement, then packets 50 ms apart. Three rules
@@ -387,6 +397,13 @@ fits the S32K148's 4 KB emulated EEPROM.
   treated as blank, and an "image reset" event is logged.
 - At power-up, every stored fault is marked previously active until it
   is seen again.
+- **The occurrence count** (J1939-73 §5.7.1.12, decisions log §47) rises
+  only when a fault comes back **after being seen healthy**; a key-off
+  and key-on alone never add one. A fault still active when an ignition
+  cycle ends is *carried*: seen again first, it is the same occurrence.
+  "Seen healthy" is a whole cycle in which the engine ran without it, or,
+  for the shutdown faults (overspeed, crank position, boost rail),
+  reaching RUN. The count stops at 126.
 - Saves are requested only by `ecu_background`, never from an
   interrupt, on any of these:
   - a fault's first occurrence
@@ -588,7 +605,9 @@ board yet. The S32K148 port is still to write.
   engine stops correctly either way.
 - A faulted sensor's snapshot stores its default value rather than "not
   available".
-- DM1 always reports an occurrence count of 1.
+- A fault that clears and comes back within the next ignition cycle,
+  with no run in between to show it healthy, keeps its old occurrence
+  count. Counts can fall one short; they never inflate (decisions log §47).
 
 ## 16. The service link
 

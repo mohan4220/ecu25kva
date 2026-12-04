@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Tue Nov 24 14:24:19 2026
+ * C/C++ source code generated on : Fri Dec  4 11:02:08 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -116,6 +116,8 @@ void ecu_j1939_step(RT_MODEL_ecu_j1939_T *const ecu_j1939_M, real32_T
         ecu_j1939_Y_et1[0] = MAX_uint8_T;
       }
     }
+  } else {
+    ecu_j1939_Y_et1[0] = 254U;
   }
 
   if (ecu_j1939_U_oil_ok != 0) {
@@ -132,6 +134,8 @@ void ecu_j1939_step(RT_MODEL_ecu_j1939_T *const ecu_j1939_M, real32_T
         ecu_j1939_Y_eflp1[3] = MAX_uint8_T;
       }
     }
+  } else {
+    ecu_j1939_Y_eflp1[3] = 254U;
   }
 
   if (ecu_j1939_U_clt_low != 0) {
@@ -157,6 +161,8 @@ void ecu_j1939_step(RT_MODEL_ecu_j1939_T *const ecu_j1939_M, real32_T
         ecu_j1939_Y_ic1[2] = MAX_uint8_T;
       }
     }
+  } else {
+    ecu_j1939_Y_ic1[2] = 254U;
   }
 
   h = ecu_j1939_U_engine_s / 180U;

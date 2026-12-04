@@ -25,7 +25,7 @@ typedef struct {
 
 typedef struct {                               /* 24 B */
     uint32_t spn;
-    uint8_t fmi, status, oc, vbat_q;           /* status: bit0 active, bit1 used, bits4-7 state */
+    uint8_t fmi, status, oc, vbat_q;           /* status: log.h DTC_* (bits 4-6 the state) */
     uint32_t first_s, last_s;
     uint16_t rpm, rail_bar;                    /* freeze frame, first occurrence */
     uint8_t load_pct, fuel_q, clt_p40, oil_q;  /* fuel 0.25 mg, coolant +40, oil 4 kPa, vbat 0.2 V */
