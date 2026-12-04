@@ -30,8 +30,10 @@ hand-written C, and why, is in decisions log §41.
 **J1939 diagnostics checked against SAE J1939-73** (4 Dec, decisions log
 §47, `refs/j1939-73-notes.md`): requests answered or refused (NACK), DM3
 acknowledged, DM1 also on a change, DM2 under the current lamps, the
-occurrence count per the standard, and 0xFE for a failed sensor. Still
-open: the source address, the address claim and our J1939 identity.
+occurrence count per the standard, and 0xFE for a failed sensor. The
+source address is settled: the DSE's own configuration expects engine
+messages from 234, which is ours; its own is 44. Still open: the address
+claim and our J1939 identity.
 
 **The injector's boost-assisted hold, corrected** (4 Dec, decisions log
 §48): §44's budget was a hand calculation that left out the peak and the

@@ -2847,7 +2847,11 @@ The owner: "in the DSE4522 did you take the values related to ecu", then
 `refs/field-evidence-2026-09-18.md`) against the ECU.
 
 **Already used:**
-- the source address 234 (still to confirm: it may be the DSE's own);
+- the source address 234. **Settled 4 December** from the configuration
+  itself: "CAN source address (engine messages) 234" sits with the ECU
+  Data Fail alarm and the SPN ignore list, the settings for what the DSE
+  receives from the ECU. The DSE's own address is 44, "CAN source address
+  (instrumentation)", for the J1939-75 messages it sends;
 - oil, coolant and coolant level read from the ECU (EFL/P1, ET1);
 - Protect → shutdown, and amber or red → warning;
 - ECU Data Fail → shutdown (we send in every state);
