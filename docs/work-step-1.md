@@ -3,7 +3,7 @@
 **For:** an engineer who needs to understand the whole ECU from one
 document: how the Simulink model runs, how the circuit is laid out, what
 the controller and the plant are, and the equations inside each.
-**Written:** 25 November 2026, from the repository as it stands
+**Written:** 25 November 2026 (battery updated 4 December), from the repository as it stands
 (`model/mdl_ecu25kva.m`, `firmware/core`, `firmware/sim/engine.py`,
 `docs/schematic-guide.md`).
 
@@ -42,7 +42,7 @@ There are three loops, one inside the other.
 ### 1.1 The whole run: t = 0 s to t = 20 s
 
 ```
- t = 0     battery 13.5 V (assumed), coolant 85 degC, everything off
+ t = 0     battery 12.0 V (14.5 V once running), coolant 85 degC, everything off
  t = 0.5 s ignition ON
            the DSE cranks until our EEC1 reports 600 rpm (its crank disconnect)
  t = 8 s   20 kW load switched on
@@ -56,14 +56,29 @@ dropping the ignition); a run with the metering current reading lost and
 the 100 V boost rail at 110 V; and a run with the crank signal lost. It
 checks 47 results across the four.
 
-**About 13.5 V.** The battery is a 12 V battery. 13.5 V is an assumption,
-not a measurement: the usual voltage of a 12 V lead-acid battery while
-the engine's charging alternator charges it. The ECU does not depend on
-it: it measures the battery on pin 04 and uses that. 13.5 V is used only
-as the simulation's battery and as the fallback when the reading is
-missing or implausible (`MU_V_NOM`). The injector hold limit is worked
-out at both 12 V and 13.5 V. The running voltage measured on the set
-will replace it.
+**The battery.** It is a 12 V battery. Measured:
+
+| Condition | Voltage | Source |
+|---|---|---|
+| Running, alternator charging | **14.52-14.62 V** | The old ECU's own recording on the 25 kVA set, 23 Sep 2026 (`refs/field-evidence-2026-10-14.md` §1) |
+| Running | 13.8-14.1 V | The November 2025 traces (machine not confirmed) |
+| Stopped | 12.04 V | The same traces |
+
+**In the simulation:**
+- the battery is **12.0 V stopped** and **14.5 V once running**;
+- when charging begins (1.5-2 s, just after RUN) is assumed; its timing
+  was not measured.
+
+The ECU itself does not depend on any of these: it measures the battery
+on pin 04 and uses that.
+
+**13.5 V stays, on purpose, in three places:**
+- **The fallback when the battery reading is implausible** (`MU_V_NOM`).
+  It sits below the running battery, which is the safe side for the
+  metering valve: more current, the valve closes further, less fuel.
+- **The circuit simulations' nominal battery.**
+- **The injector stage's coil model.** The injector hold is harder at a
+  lower voltage, so 13.5 V tests it harder than the real 14.5 V would.
 
 ### 1.2 Every millisecond: one loop around the four blocks
 
@@ -616,7 +631,7 @@ this set's DSE coolant alarms are at 150 / 200 degC (decisions log 35).
 | Governor, rail, metering and EGR gains | Starting values, to tune on the engine |
 | Diagnosis thresholds and times | KOEL 20 kVA sheet or chosen here; battery limits from this set's DSE; coolant limits chosen by the owner |
 | Plant constants | Estimates (`engine.py`), not measured on this engine |
-| Battery 13.5 V in the simulation | Assumed charging voltage; the running reading will replace it |
+| Battery in the simulation | 12.0 V stopped, 14.5 V running: measured (decisions log 46); when charging begins is assumed |
 | EGR target table | Generated (`ecu_egrtgt`, decisions log 43); zeros: no emissions calibration yet |
 | Fault table (`fault_raise` / `fault_drop`), fault memory, DM1/DM2 sending | Hand-written C (`ecu.c`, `j1939.c`) |
 | Crank decoder | Generated (`ecu_crank`), proven by b2b; not in the top model's simulation, whose run 4 checks the trip on its fault output |

@@ -33,7 +33,11 @@
 #define MU_R_NOM 3.75f               /* coil ohms, nominal (measured 2.5-5) */
 #define MU_I_FULL 1.8f               /* A: command 1.0, the valve closed (Bosch family max, 1.8 A) */
 #define MU_V_FULL 6.75f              /* MU_I_FULL * MU_R_NOM: volts across the coil at command 1.0 */
-#define MU_V_NOM 13.5f               /* the battery when there is no plausible reading */
+#define MU_V_NOM 13.5f               /* the battery when there is no plausible reading: between
+                                      * cranking (~10-12 V) and the measured running 13.8-14.6 V
+                                      * (decisions log 46). Below the running battery, the safe
+                                      * side: the duty comes out high, more current, the normally
+                                      * open valve closes further, less fuel */
 #define MU_VBAT_MIN 6.0f             /* a 12 V system: outside this, assume MU_V_NOM */
 #define MU_VBAT_MAX 18.0f
 /* The gains in duty per unit of current error, scaled by 3.75/10 when the

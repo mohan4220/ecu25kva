@@ -160,7 +160,10 @@ November 2025?
 
 1. **The running battery voltage: about 13.8-14.1 V**, not the 13.5 V
    assumed. That is the owner's question of 26 Nov, answered for this
-   set, once the set is confirmed.
+   set, once the set is confirmed. **Correction, 4 Dec:** the old ECU's
+   own recording on the 25 kVA set (`field-evidence-2026-10-14.md` §1)
+   had already measured 14.52-14.62 V running. It was missed when 13.5 V
+   was called unmeasured (decisions log 46).
 2. **Engine hours: about 23.6 h** on 19 Nov 2025. If the 25 kVA set's DSE
    showed about 24 hours then (or the same number plus its hours since),
    this trace is the 25 kVA set's ECU. That is the check the owner can

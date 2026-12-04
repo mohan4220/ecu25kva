@@ -2893,6 +2893,56 @@ history.
 
 ---
 
+## 46. The battery: measured, not assumed (4 December)
+
+The owner, 26 Nov: "I have mentioned you 12v battery and where did you
+get the reference of 13.5". §43 then called 13.5 V an assumption, "not
+measured". **That was wrong.** The old ECU's own recording on the 25 kVA
+set (`refs/field-evidence-2026-10-14.md` §1, 23 Sep 2026) had already
+read **14.52-14.62 V running**; it was missed. Found while answering the
+owner's question about the MD1CS162; the owner: "yes go ahead and update
+it".
+
+**Measured:**
+
+| Condition | Voltage | Source |
+|---|---|---|
+| Running, alternator charging | **14.52-14.62 V** | The old ECU's XCP recording, 25 kVA set |
+| Running | 13.8-14.1 V | November 2025 UDS traces (machine not confirmed) |
+| Stopped | 12.04 V | The same traces |
+
+**Changed:**
+- **The simulation's battery** (`mdl_ecu25kva.m`) is now **12.0 V
+  stopped, 14.5 V once running**, switching at 1.5-2 s (just after RUN at
+  about 1.1 s). That switching time is assumed; it was not measured.
+  Simulate's run 2 starts the same way, then drops to 9.2 V at 4 s as
+  before.
+- **Simulate's metering check** reads the battery the run used (now
+  logged) instead of a fixed 13.5 V.
+- **The text:** Work Step 1, the top model's notes, and the trace note.
+
+**Kept at 13.5 V, on purpose:**
+- **`MU_V_NOM`, the fallback when the battery reading is implausible.**
+  It lies between cranking (about 10-12 V) and running (13.8-14.6 V).
+  Below the running battery is the safe side for the normally open
+  metering valve:
+  - the duty comes out high, so more current flows;
+  - the valve closes further, so less fuel.
+
+  The comment in `actuate.h` now says so. The value is unchanged, so the
+  generated code is unchanged.
+- **The circuit simulations' nominal battery, and the injector stage's
+  coil model.** The injector hold is harder at a lower voltage.
+- **The Python SIL** (`engine.py`, 13.5 V). The ECU measures the battery;
+  the scenarios do not depend on its exact value.
+
+**Worth knowing:** the battery-high warning (168/16, the DSE's own 15.0 V
+setting, §35) sits **0.4 V** above the measured 14.6 V. That is fine for
+a healthy charging system. A regulator that runs higher, as some do in
+the cold, would bring it closer.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

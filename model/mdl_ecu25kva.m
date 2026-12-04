@@ -19,7 +19,8 @@ function mdl_ecu25kva(P)
 %             stop switch (pin 25) at 16 s. The battery voltage, the
 %             coolant temperature, the 100 V boost rail and the coolant
 %             level switch (pin 43) are profiles, flat by default
-%             (13.5 V: an assumed charging voltage, not measured; 85 degC;
+%             (12.0 V stopped, 14.5 V once running: measured, decisions
+%             log 46; 85 degC;
 %             99.7 V; level OK). sim_ecu25kva's later runs change them,
 %             and two of MODEL's stand-ins (i_valid, crank_fault), to
 %             drive the protection and the fallbacks. "DSE" stands in for the panel: its Protect lamp
@@ -81,8 +82,12 @@ mb.k(m, 'droop', 0, U8);
 mb.k(m, 'r_coil', 3.75, S);                     % the metering coil the plant has (ohm)
 % profiles against time (clipped at the ends); flat unless a run sets them
 add_block('simulink/Sources/Digital Clock', [m '/clock'], 'SampleTime', '0.001');
+% the battery (decisions log 46): 12.0 V stopped (the November 2025
+% trace read 12.04 V), 14.5 V once the alternator charges (the old ECU's
+% own recording on this set: 14.52-14.62 V running). When charging begins,
+% 1.5-2 s here, just after RUN at about 1.1 s, is assumed, not measured.
 add_block('simulink/Lookup Tables/1-D Lookup Table', [m '/v_bat'], ...
-    'BreakpointsForDimension1', '[0 100]', 'Table', '[13.5 13.5]', 'ExtrapMethod', 'Clip', 'OutDataTypeStr', S);
+    'BreakpointsForDimension1', '[0 1.5 2 100]', 'Table', '[12 12 14.5 14.5]', 'ExtrapMethod', 'Clip', 'OutDataTypeStr', S);
 add_block('simulink/Lookup Tables/1-D Lookup Table', [m '/clt_degc'], ...
     'BreakpointsForDimension1', '[0 100]', 'Table', '[85 85]', 'ExtrapMethod', 'Clip', 'OutDataTypeStr', S);
 add_block('simulink/Lookup Tables/1-D Lookup Table', [m '/v_boost_rail'], ...
@@ -167,6 +172,7 @@ end
 logs{strcmp(logs(:, 1), 'rail_bar'), 1} = 'rail_true';      % the plant's; the ECU's is measured
 logs(end + 1, :) = {'rail_bar', po('MODEL', 'rail_bar')};
 logs(end + 1, :) = {'starter', 'DSE_crank/1'};               % the DSE's, not the ECU's
+logs(end + 1, :) = {'v_bat', 'v_bat/1'};                     % the battery profile, for the checks
 for i = 1:size(logs, 1)
     add_block('simulink/Sinks/To Workspace', [m '/log_' logs{i, 1}], 'VariableName', logs{i, 1}, ...
         'SaveFormat', 'Timeseries', 'SampleTime', '0.001');

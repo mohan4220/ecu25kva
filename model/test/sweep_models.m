@@ -36,8 +36,8 @@ end
 in1 = Simulink.SimulationInput('ecu25kva');
 in2 = in1.setModelParameter('StopTime', '25');
 in2 = in2.setBlockParameter('ecu25kva/stop_sw', 'Time', '1e6');
-in2 = in2.setBlockParameter('ecu25kva/v_bat', 'BreakpointsForDimension1', '[0 4 4.001 100]', ...
-                            'ecu25kva/v_bat', 'Table', '[13.5 13.5 9.2 9.2]');
+in2 = in2.setBlockParameter('ecu25kva/v_bat', 'BreakpointsForDimension1', '[0 1.5 2 4 4.001 100]', ...
+                            'ecu25kva/v_bat', 'Table', '[12 12 14.5 14.5 9.2 9.2]');
 in2 = in2.setBlockParameter('ecu25kva/clt_low', 'Time', '5');
 in2 = in2.setBlockParameter('ecu25kva/clt_degc', 'BreakpointsForDimension1', '[0 9 15 100]', ...
                             'ecu25kva/clt_degc', 'Table', '[85 85 106 106]');
