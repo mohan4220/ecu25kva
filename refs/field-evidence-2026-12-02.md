@@ -364,9 +364,16 @@ The owner: "ikonnect tool is connected for obd services".
     number that differs from Bosch's shows the wrong text, or none;
   - answers to its requests. Ours answers "not supported" to anything it
     does not have (decisions log §47).
+- **A plug-in tool** (owner, 4 Dec: "it is a plugged in device"), not
+  fitted in every set: a technician connects it for service. So it is
+  never on the bus in normal running, but:
+  - a J1939 tool may begin by asking every device to identify itself (a
+    request for the address claim, PGN 60928). Ours does not answer that
+    yet, so such a tool would not find our ECU at all;
+  - if iKonnect recognises the engine ECU by Bosch's identity (its
+    NAME), ours will not match. The honest fix is KOEL adding our
+    identity to iKonnect, not our ECU copying Bosch's.
 - **Still open:**
-  - whether iKonnect is fitted in every set (a third device on 55/77,
-    which makes the address claim matter) or plugged in by a technician;
   - the J1939 messages and fault codes it reads. KOEL's iKonnect team
     should have the list;
   - failing that, the iKonnect page for this genset (its live data and
