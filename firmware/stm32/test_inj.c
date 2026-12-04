@@ -24,6 +24,7 @@ typedef struct {
     int bank_seen;                    /* the high side that fired: 0 A, 1 B */
     double r;                         /* coil resistance, ohm (0 = the nominal 0.5) */
     double dead_after;                /* the sense reads 0 from this time, us (0 = never) */
+    double short_after;               /* the injector path shorts from this time, us: 50 mohm, 2 uH of harness */
     double boost_us;                  /* time with a boost high side on and the coil driven, us */
     /* the boost reservoir; rail_c 0 = an ideal 100 V rail */
     double rail_c;                    /* F */
@@ -101,7 +102,8 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
             v = 13.5;
         else
             v = c->i > 0 ? -0.7 : 0;                   /* D_fw */
-        c->i += (v - c->i * R) / L * dt;
+        int shorted = c->short_after > 0 && t >= c->short_after;
+        c->i += (v - c->i * (shorted ? 0.05 : R)) / (shorted ? 2e-6 : L) * dt;
         if (c->i < 0)
             c->i = 0;
         if (c->rail_c > 0)
@@ -116,14 +118,16 @@ static void run(inj_t *s, coil_t *c, uint32_t t0, uint32_t t1, uint32_t hold_fro
         }
         if (t >= next_adc) {
             next_adc += 0.45;
-            double a = sense(c, g, t);
-            uint16_t cnt = (uint16_t)(a / A_PER_V_INJ / VDDA_NOM * 4095.0);
-            if (s->active >= 0 && cnt >= s->c_over)
-                inj_over(s);
-            else if (s->watch == W_ABOVE && cnt > s->lvl)
-                inj_cross(s, us);
-            else if (s->watch == W_BELOW && cnt < s->lvl)
-                inj_cross(s, us);
+            if (s->watch != W_OFF) {                   /* ADC1 is stopped while nothing is watched (inj_hw.c apply) */
+                double a = sense(c, g, t);
+                uint16_t cnt = (uint16_t)(a / A_PER_V_INJ / VDDA_NOM * 4095.0);
+                if (s->active >= 0 && cnt >= s->c_over)
+                    inj_over(s);
+                else if (s->watch == W_ABOVE && cnt > s->lvl)
+                    inj_cross(s, us);
+                else if (s->watch == W_BELOW && cnt < s->lvl)
+                    inj_cross(s, us);
+            }
         }
         t += dt * 1e6;
     }
@@ -370,6 +374,32 @@ int main(void)
     CHECK(s.assist_us == 0 && s.n_assist == assisted0 && s.n_rail_low == 3 && s.n_done == 4,
           "rail read as 0 V: %u us of boost, low-rail starts %u, done %u", s.assist_us, s.n_rail_low, s.n_done);
 
-    printf(fails ? "%d FAILED\n" : "inj: 19 cases pass\n", fails);
+    /* 20. over-current is watched in the battery-only hold too: a short
+     * there, after a zero budget and after a spent one, is cut at once
+     * (AWD2), not left to the injection's end */
+    fresh(&s, &c);
+    c.r = 2.0;
+    inj_command(&s, 0, 1000, 1500);   /* finds bank A short */
+    run(&s, &c, 0, 3000, 0, 0);
+    inj_set_rail(&s, INJ_ASSIST_NONE_V);
+    c.i_max = 0;
+    c.short_after = 4700;             /* mid-hold, the battery alone */
+    inj_command(&s, 2, 4000, 1500);
+    run(&s, &c, 3000, 6000, 0, 0);
+    CHECK(s.n_over == 1 && c.t_off <= 4705 && c.i_max < INJ_OVER_A + 6.0,
+          "short in a hold given no boost: over %u, off at %u, %.1f A", s.n_over, c.t_off, c.i_max);
+    fresh(&s, &c);
+    c.r = 2.83;
+    inj_command(&s, 0, 1000, 1500);
+    run(&s, &c, 0, 3000, 0, 0);
+    c.i_max = 0;
+    c.short_after = 5000;             /* the 60 us were spent by ~4.5 ms */
+    inj_command(&s, 0, 4000, 1500);
+    run(&s, &c, 3000, 6000, 0, 0);
+    CHECK(s.n_assist_capped >= 1 && s.n_over == 1 && c.t_off <= 5005 && c.i_max < INJ_OVER_A + 6.0,
+          "short after the budget was spent: capped %u, over %u, off at %u, %.1f A",
+          s.n_assist_capped, s.n_over, c.t_off, c.i_max);
+
+    printf(fails ? "%d FAILED\n" : "inj: 20 cases pass\n", fails);
     return fails != 0;
 }

@@ -3138,6 +3138,41 @@ converter's own current measured.
 
 ---
 
+## 49. The battery-only hold is watched for over-current (4 December)
+
+Found while reviewing §48's change: a gap in my own §44 work.
+
+**The gap.** §44 added a phase in which the battery holds alone once the
+boost budget is spent (`PH_ASSIST_SPENT`). The logic told the chip layer
+to watch for nothing there, and the chip layer then stops ADC1 (`inj_hw.c`
+`apply`). That also stopped the over-current watchdog (AWD2, 26 A) for
+the rest of the hold. A short in that phase (a chafed harness, a failed
+injector) would have run to the injection's end, up to 5 ms, limited only
+by the wiring. §48 makes the phase more common: whenever the rail is low,
+it starts with the hold.
+
+**Why the tests missed it.** `test_inj.c`'s ADC checked over-current on
+every sample, whatever the logic was watching. The chip does not: ADC1
+runs only while something is watched.
+
+**The fix.** A fourth watch, `W_OVER`: no crossing to wait for, over-current
+only. The battery-only hold uses it, after a spent budget and after a zero
+one. The chip layer needed no new code: its AWD1 window for `W_OVER` is
+[0, 4095], which every sample is inside, so AWD1 never fires and AWD2
+stays armed.
+
+**Proof.**
+- `test_inj.c`'s ADC now runs only while the logic watches something, as
+  on the chip. The 19 earlier cases all still pass with it.
+- Case 20: a short (50 mΩ, 2 µH of harness) in the battery-only hold,
+  reached both ways. Before the fix it was never cut: the model's current
+  rose to 270 A until the injection ended. Now it is cut 3 µs after the
+  short, at 26.7–27.6 A.
+- Each route put back to "watch nothing", one at a time: both caught.
+  With §48's eight breakages, 10 of 10.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

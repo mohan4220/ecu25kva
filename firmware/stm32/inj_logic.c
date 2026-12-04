@@ -49,7 +49,7 @@ static void assist_on(inj_t *s, uint32_t now)
     if (s->assist_us >= s->assist_max) {
         s->gates = (uint8_t)(s->gates | bat_bit[b]);
         s->phase = PH_ASSIST_SPENT;
-        s->watch = W_OFF;
+        s->watch = W_OVER;
         return;
     }
     s->gates = (uint8_t)(s->gates | boost_bit[b] | bat_bit[b]);
@@ -70,7 +70,7 @@ static void assist_off(inj_t *s, uint32_t now)
     s->gates = (uint8_t)(s->gates & ~boost_bit[s->bank]);
     if (s->assist_us >= s->assist_max) {
         s->phase = PH_ASSIST_SPENT;
-        s->watch = W_OFF;
+        s->watch = W_OVER;
         s->n_assist_capped++;
     } else {
         s->phase = PH_ASSIST_OFF;

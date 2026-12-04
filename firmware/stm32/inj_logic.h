@@ -40,12 +40,14 @@
 /* gate bits */
 enum { G_LS1 = 1, G_LS2 = 2, G_LS3 = 4, G_HS_A = 8, G_HS_B = 16, G_HS_A_BAT = 32, G_HS_B_BAT = 64 };
 
-/* what the current watchdog should look for next */
-enum { W_OFF, W_ABOVE, W_BELOW };
+/* what the current watchdog should look for next. W_OVER: no crossing,
+ * only over-current (AWD2), which W_OFF does not watch: ADC1 stops */
+enum { W_OFF, W_ABOVE, W_BELOW, W_OVER };
 
 /* PH_ASSIST_ON / _OFF: boost-assisted hold, the battery on throughout and
  * the boost high side chopping between LO and HI. PH_ASSIST_SPENT: the
- * injection's boost budget is used up; the battery alone, unwatched. */
+ * injection's boost budget is used up; the battery alone, watched for
+ * over-current only. */
 enum { PH_IDLE, PH_PEAK, PH_DECAY, PH_HOLD_ON, PH_ASSIST_ON, PH_ASSIST_OFF, PH_ASSIST_SPENT };
 
 typedef struct {

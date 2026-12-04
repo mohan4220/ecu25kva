@@ -54,7 +54,8 @@ static void adc_stop(void)
 
 static void set_window(uint8_t watch, uint16_t lvl)
 {
-    /* AWD1 flags a sample OUTSIDE [LT1, HT1] */
+    /* AWD1 flags a sample OUTSIDE [LT1, HT1]. W_OVER's [0, 4095] takes
+     * every sample: only AWD2, over-current, can fire */
     uint32_t lt = watch == W_BELOW ? lvl : 0u, ht = watch == W_ABOVE ? lvl : 4095u;
     ADC1->TR1 = (ADC1->TR1 & ADC_TR1_AWDFILT) | ht << ADC_TR1_HT1_Pos | lt;
     ADC1->ISR = ADC_ISR_AWD1;

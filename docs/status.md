@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 4 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–48).
+here"); every change since September is in `docs/decisions-log.md` (§1–49).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -18,7 +18,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 519 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 520 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -40,7 +40,9 @@ budget every injection needed about 55 mA from a converter designed for
 50 mA, and 5 of 30 injections were lost on a 2.0 Ω coil. Each injection's
 boost budget now follows the rail at its start: none lost down to 37 mA.
 Still open: a hot 2 Ω coil needs a converter above about 60 mA; the bench
-measures both the converter and the coil.
+measures both the converter and the coil. Found on the way (§49): once the
+boost budget was spent, the battery-only hold had no over-current watch
+(ADC1 stopped). It is watched now: a short there is cut in 3 µs.
 
 **What still needs the engine or the owner:** the list in §9.
 
