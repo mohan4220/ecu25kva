@@ -348,3 +348,27 @@ services".
   scan tool connected would show it, as would the code sheet:
   - 29-bit `18EA00xx` requests means J1939;
   - 11-bit `0x7DF` means ISO 15765-4.
+
+### 10.1 The OBD tool is KOEL's iKonnect (4 December 2026)
+
+The owner: "ikonnect tool is connected for obd services".
+
+- **The tool on 55/77 is KOEL's own iKonnect.** Public information is
+  thin: KOEL's site lists an "iKonnect Online" portal for diagnosing and
+  troubleshooting equipment. No message list is published.
+- **What it means for our ECU.** iKonnect will look in ours for whatever
+  it reads from Bosch's ECU:
+  - the same parameters. Ours sends the six messages above; a parameter
+    iKonnect reads that we do not send will show blank;
+  - the same fault numbers (SPN/FMI), which it turns into texts. A
+    number that differs from Bosch's shows the wrong text, or none;
+  - answers to its requests. Ours answers "not supported" to anything it
+    does not have (decisions log §47).
+- **Still open:**
+  - whether iKonnect is fitted in every set (a third device on 55/77,
+    which makes the address claim matter) or plugged in by a technician;
+  - the J1939 messages and fault codes it reads. KOEL's iKonnect team
+    should have the list;
+  - failing that, the iKonnect page for this genset (its live data and
+    its fault list), and a 55/77 recording with iKonnect connected and
+    the old ECU running.
