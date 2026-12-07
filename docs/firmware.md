@@ -335,7 +335,11 @@ the DSE as SPN 111 in EFL/P1.
 When 1347/5 or 1347/6 is active, the metering loop stops trusting ISNS_MU
 and runs on feedforward alone (decisions log 25).
 
-## 9. CAN (J1939, source address 234)
+## 9. CAN (J1939, source address 0)
+
+Our address is 0, Engine #1. 234 and 44 are the DSE4522's own: 234 is
+the address it talks to the ECU from, 44 its J1939-75 instrumentation
+(decisions log §51).
 
 **Sent all the time:**
 
@@ -348,17 +352,17 @@ and runs on feedforward alone (decisions log 25).
 | DM1 | 65226 | 1 s, and at once on a change | Active faults and lamps: red + Protect = shutdown fault, amber = sensor fault. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both. Each fault's occurrence count is the fault memory's. A change sends DM1 at most once a second per fault; a second change inside that second waits for the next periodic DM1 (J1939-73 §5.7.1) |
 | HOURS | 65253 | 10 s | Engine hours (0.05 h/bit) |
 
-**Sent on request** (a J1939 request addressed to 234 or to everyone),
+**Sent on request** (a J1939 request addressed to us, 0, or to everyone),
 at the next 1 ms tick:
 
 | Request | PGN | Answer |
 |---|---|---|
 | DM1, EEC1, EFL/P1, ET1, IC1 | as above | The message, at once |
 | DM2 | 65227 | Stored (previously active) faults, under the lamps lit now |
-| DM3 | 65228 | Clears stored faults; active faults are untouched. Asked of 234, also an acknowledgement (ACK) |
+| DM3 | 65228 | Clears stored faults; active faults are untouched. Asked of us, also an acknowledgement (ACK) |
 | DM4 | 65229 | Fault snapshots: speed, load, coolant, then rail, oil, battery, state |
 | HOURS | 65253 | Engine hours |
-| Anything else | | Asked of 234: a "not supported" acknowledgement (NACK). Asked of everyone: nothing |
+| Anything else | | Asked of us: a "not supported" acknowledgement (NACK). Asked of everyone: nothing. Asked of anyone else (234 is the DSE): not ours |
 
 The acknowledgement is PGN 59392 (J1939-21), sent to everyone (address
 255): byte 1 is 0 for ACK or 1 for NACK, byte 5 the requester's address,

@@ -367,7 +367,7 @@ static void test_j1939_id(void)
 static void test_eec1(void)
 {
     ecu_can f; j1939_eec1(&f, 1500);
-    CHECK(f.id == 0x0CF004EAu && f.len == 8);
+    CHECK(f.id == 0x0CF00400u && f.len == 8);
     CHECK(f.data[3] == 0xE0 && f.data[4] == 0x2E);
     CHECK(f.data[0] == 0xFF && f.data[7] == 0xFF);
 }
@@ -376,11 +376,11 @@ static void test_et1(void)
 {
     ecu_can f;
     j1939_et1(&f, 90, 1);
-    CHECK(f.id == 0x18FEEEEAu && f.data[0] == 130);
+    CHECK(f.id == 0x18FEEE00u && f.data[0] == 130);
     j1939_et1(&f, 90, 0);
     CHECK(f.data[0] == 0xFE);                    /* a failed sensor: "error", J1939-73 App. A */
     j1939_eflp1(&f, 400, 1, 0);                  /* level OK: SPN 111 at 100 % */
-    CHECK(f.id == 0x18FEEFEAu && f.data[3] == 100 && f.data[7] == 250);
+    CHECK(f.id == 0x18FEEF00u && f.data[3] == 100 && f.data[7] == 250);
     j1939_eflp1(&f, 400, 1, 1);                  /* level low: 0 % */
     CHECK(f.data[7] == 0);
     j1939_eflp1(&f, 400, 0, 0);                  /* oil sensor failed */
@@ -392,7 +392,7 @@ static void test_dm1_single(void)
     faults_t t; memset(&t, 0, sizeof t);
     ecu_can f[4];
     CHECK(j1939_dm1(f, 4, &t, 0) == 1);
-    CHECK(f[0].id == 0x18FECAEAu && f[0].data[2] == 0 && f[0].data[5] == 0 && f[0].data[6] == 0xFF);
+    CHECK(f[0].id == 0x18FECA00u && f[0].data[2] == 0 && f[0].data[5] == 0 && f[0].data[6] == 0xFF);
     faults_set(&t, 110, 3);
     CHECK(j1939_dm1(f, 4, &t, LAMP_AMBER) == 1);
     CHECK(f[0].len == 8 && f[0].data[0] == LAMP_AMBER && f[0].data[1] == 0xFF);
@@ -405,10 +405,10 @@ static void test_dm1_bam(void)
     ecu_can f[4];
     faults_set(&t, 110, 3); faults_set(&t, 100, 4); faults_set(&t, 190, 0);
     CHECK(j1939_dm1(f, 4, &t, LAMP_RED) == 3);
-    CHECK(f[0].id == j1939_id(7, 0xECFF, 234));
+    CHECK(f[0].id == j1939_id(7, 0xECFF, 0));
     CHECK(f[0].data[0] == 32 && f[0].data[1] == 14 && f[0].data[2] == 0 && f[0].data[3] == 2);
     CHECK(f[0].data[5] == 0xCA && f[0].data[6] == 0xFE && f[0].data[7] == 0x00);
-    CHECK(f[1].id == j1939_id(7, 0xEBFF, 234) && f[1].data[0] == 1 && f[2].data[0] == 2);
+    CHECK(f[1].id == j1939_id(7, 0xEBFF, 0) && f[1].data[0] == 1 && f[2].data[0] == 2);
     CHECK(f[1].data[1] == LAMP_RED && f[1].data[3] == 0x6E);
     CHECK(j1939_dm1(f, 2, &t, 0) == 0);       /* would not fit */
     faults_set(&t, 102, 4);                   /* 18 bytes: 3 packets, last one padded */
@@ -485,7 +485,7 @@ static void ecu_spin(ecu_io *io, float rpm, int edges, uint32_t *t, int *tooth, 
             tick_t += 1000;
             host_tick(io);
             for (int k = 0; k < io->can_n; k++)
-                if (io->can[k].id == 0x18FECAEAu) {
+                if (io->can[k].id == 0x18FECA00u) {
                     const uint8_t *d = io->can[k].data;
                     spin_lamps = d[0];
                     spin_spn = d[2] | d[3] << 8 | (uint32_t)(d[4] & 0xE0) << 11;
@@ -519,7 +519,7 @@ static int dm1_first_spn(ecu_io *io, uint32_t spn)
         host_tick(io);
         for (int k = 0; k < io->can_n; k++) {
             ecu_can *f = &io->can[k];
-            if (f->id == 0x18FECAEAu) {
+            if (f->id == 0x18FECA00u) {
                 uint32_t got = f->data[2] | f->data[3] << 8 | (uint32_t)(f->data[4] & 0xE0) << 11;
                 dm1_lamps = f->data[0];
                 dm1_fmi = f->data[4] & 0x1F;
@@ -1723,7 +1723,7 @@ static void test_request_parse(void)
 static void test_hours(void)
 {
     ecu_can f; j1939_hours(&f, 3600);
-    CHECK(f.id == 0x18FEE5EAu);
+    CHECK(f.id == 0x18FEE500u);
     CHECK(f.data[0] == 20 && f.data[1] == 0 && f.data[2] == 0 && f.data[3] == 0);
     CHECK(f.data[4] == 0xFF && f.data[7] == 0xFF);
 }
@@ -1836,7 +1836,7 @@ static void test_ecu_dm2_waits_for_bam(void)
         }
         io.can_n = 0;
         if (dm1_cm >= 0 && !asked) {
-            ecu_can r = { 0x18EAEA01u, 3, { 0xCB, 0xFE, 0x00 } };
+            ecu_can r = { 0x18EA0001u, 3, { 0xCB, 0xFE, 0x00 } };
             ecu_can_rx(&io, &r);
             asked = 1;
         }
@@ -1858,7 +1858,7 @@ static void test_ecu_load_marks_inactive(void)
 
 /* ---- J1939-73 conformance (decisions log 47) ---- */
 
-/* A request (PGN 59904) from a tool at address 1 to `da`: 234 = us, 0xFF = all */
+/* A request (PGN 59904) from a tool at address 1 to `da`: 0 = us, 0xFF = all */
 static ecu_can req_pgn(uint32_t pgn, uint8_t da)
 {
     ecu_can r = { 0x18EA0001u | (uint32_t)da << 8, 3,
@@ -1875,7 +1875,7 @@ static int await_id(ecu_io *io, uint32_t id, int n, ecu_can *got)
         ticks(io, 1, 0);
         int hit = -1;
         for (int k = 0; k < io->can_n; k++) {
-            acks_seen += io->can[k].id == 0x18E8FFEAu && id != 0x18E8FFEAu;
+            acks_seen += io->can[k].id == 0x18E8FF00u && id != 0x18E8FF00u;
             if (hit < 0 && io->can[k].id == id)
                 hit = k;
         }
@@ -1891,8 +1891,8 @@ static int await_id(ecu_io *io, uint32_t id, int n, ecu_can *got)
 /* A DM1 going out: a single frame, or a BAM announcing one */
 static int is_dm1(const ecu_can *f)
 {
-    return f->id == 0x18FECAEAu
-        || (f->id == 0x1CECFFEAu && f->data[0] == 32 && f->data[5] == 0xCA && f->data[6] == 0xFE);
+    return f->id == 0x18FECA00u
+        || (f->id == 0x1CECFF00u && f->data[0] == 32 && f->data[5] == 0xCA && f->data[6] == 0xFE);
 }
 
 static void ign_cycle(ecu_io *io)    /* ignition off until the latch clears, then on */
@@ -1907,14 +1907,14 @@ static void test_j1939_nack_unsupported(void)          /* J1939-73 5.2.3 */
 {
     ecu_io io; ecu_up(&io);
     ticks(&io, 10, 1);
-    ecu_can a = { 0 }, r = req_pgn(0xFECE, 234);        /* DM5: not supported here */
+    ecu_can a = { 0 }, r = req_pgn(0xFECE, 0);        /* DM5: not supported here */
     ecu_can_rx(&io, &r);
-    CHECK(await_id(&io, 0x18E8FFEAu, 5, &a) > 0);        /* to all, naming the requester */
+    CHECK(await_id(&io, 0x18E8FF00u, 5, &a) > 0);        /* to all, naming the requester */
     const uint8_t nack[8] = { 1, 0xFF, 0xFF, 0xFF, 0x01, 0xCE, 0xFE, 0x00 };
     CHECK(a.len == 8 && memcmp(a.data, nack, 8) == 0);
     r = req_pgn(0xFECE, 0xFF);                           /* asked of all: never refused */
     ecu_can_rx(&io, &r);
-    CHECK(await_id(&io, 0x18E8FFEAu, 20, NULL) == 0);
+    CHECK(await_id(&io, 0x18E8FF00u, 20, NULL) == 0);
 }
 
 static void test_j1939_dm3_acknowledged(void)          /* J1939-73 5.7.3 */
@@ -1922,15 +1922,15 @@ static void test_j1939_dm3_acknowledged(void)          /* J1939-73 5.7.3 */
     ecu_io io; ecu_up(&io);
     io.v_oil = 0.1f; ticks(&io, 150, 1);
     io.v_oil = 0.5f; ticks(&io, 150, 1);                 /* 100/4 now previously active */
-    ecu_can a = { 0 }, r = req_pgn(0xFECC, 234);
+    ecu_can a = { 0 }, r = req_pgn(0xFECC, 0);
     ecu_can_rx(&io, &r);
     CHECK(log_dtc_find(live(), 100, 4) == NULL);
-    CHECK(await_id(&io, 0x18E8FFEAu, 5, &a) > 0);
+    CHECK(await_id(&io, 0x18E8FF00u, 5, &a) > 0);
     const uint8_t ack[8] = { 0, 0xFF, 0xFF, 0xFF, 0x01, 0xCC, 0xFE, 0x00 };
     CHECK(memcmp(a.data, ack, 8) == 0);
     r = req_pgn(0xFECC, 0xFF);                           /* asked of all: cleared, not acknowledged */
     ecu_can_rx(&io, &r);
-    CHECK(await_id(&io, 0x18E8FFEAu, 20, NULL) == 0);
+    CHECK(await_id(&io, 0x18E8FF00u, 20, NULL) == 0);
 }
 
 static void test_j1939_requests_answered(void)         /* J1939-73 5.2.3, 5.7.1 */
@@ -1939,9 +1939,9 @@ static void test_j1939_requests_answered(void)         /* J1939-73 5.2.3, 5.7.1 
     ticks(&io, 1001, 1);                                 /* just past the periodic frames */
     acks_seen = 0;
     const uint32_t pg[5] = { 0xFECA, 0xFEEE, 0xFEEF, 0xFEF6, 0xF004 };   /* DM1 ET1 EFL/P1 IC1 EEC1 */
-    const uint32_t id[5] = { 0x18FECAEAu, 0x18FEEEEAu, 0x18FEEFEAu, 0x18FEF6EAu, 0x0CF004EAu };
+    const uint32_t id[5] = { 0x18FECA00u, 0x18FEEE00u, 0x18FEEF00u, 0x18FEF600u, 0x0CF00400u };
     for (int i = 0; i < 5; i++) {
-        ecu_can r = req_pgn(pg[i], 234);
+        ecu_can r = req_pgn(pg[i], 0);
         ecu_can_rx(&io, &r);
         CHECK(await_id(&io, id[i], 2, NULL) > 0);
     }
@@ -1952,10 +1952,28 @@ static void test_j1939_dm2_lamps_now(void)             /* J1939-73 5.7.2 */
 {
     ecu_io io; ecu_up(&io);
     io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3 active: amber */
-    ecu_can d = { 0 }, r = req_pgn(0xFECB, 234);
+    ecu_can d = { 0 }, r = req_pgn(0xFECB, 0);
     ecu_can_rx(&io, &r);
-    CHECK(await_id(&io, 0x18FECBEAu, 5, &d) > 0);
+    CHECK(await_id(&io, 0x18FECB00u, 5, &d) > 0);
     CHECK(d.data[0] == LAMP_AMBER);
+}
+
+/* Our address is 0, Engine #1. 234 is the DSE4522's own: its "CAN source
+ * address (engine messages)" is the address the DSE talks to the ECU
+ * from (DSE 057-262 p. 94), and the J1939 register gives 234 to the
+ * genset controller (decisions log 51). So the DSE's requests to 0 are
+ * ours, and anything addressed to 234 is not. */
+static void test_j1939_address_is_engine1(void)
+{
+    ecu_io io; ecu_up(&io);
+    CHECK(await_id(&io, 0x0CF00400u, 25, NULL) > 0);     /* EEC1, from address 0 */
+    ecu_can r = { 0x18EA00EAu, 3, { 0xCE, 0xFE, 0x00 } }; /* the DSE (234) asks us (0) for DM5 */
+    ecu_can_rx(&io, &r);
+    ecu_can a = { 0 };
+    CHECK(await_id(&io, 0x18E8FF00u, 5, &a) > 0 && a.data[0] == 1 && a.data[4] == 0xEA);   /* NACK, naming the DSE */
+    ecu_can q = { 0x18EAEA01u, 3, { 0xCB, 0xFE, 0x00 } }; /* a tool asks the DSE (234) for DM2: not ours */
+    ecu_can_rx(&io, &q);
+    CHECK(await_id(&io, 0x18FECB00u, 20, NULL) == 0);    /* DM2 goes out only when asked of us */
 }
 
 static void test_j1939_dm1_on_change(void)             /* J1939-73 5.7.1 */
@@ -1967,7 +1985,7 @@ static void test_j1939_dm1_on_change(void)             /* J1939-73 5.7.1 */
     for (int i = 1; i < 900 && !at; i++) {
         ticks(&io, 1, 0);
         for (int k = 0; k < io.can_n; k++)
-            if (io.can[k].id == 0x18FECAEAu && io.can[k].data[2] == 110 && (io.can[k].data[4] & 0x1F) == 3)
+            if (io.can[k].id == 0x18FECA00u && io.can[k].data[2] == 110 && (io.can[k].data[4] & 0x1F) == 3)
                 at = i;
         io.can_n = 0;
     }
@@ -2014,7 +2032,7 @@ static void test_j1939_oc_after_heal(void)             /* 5.7.1.12: healthy, the
     for (int i = 0; i < 1100 && !got; i++) {
         ticks(&io, 1, 0);
         for (int k = 0; k < io.can_n; k++)
-            if (io.can[k].id == 0x18FECAEAu && io.can[k].data[2] == 110) {
+            if (io.can[k].id == 0x18FECA00u && io.can[k].data[2] == 110) {
                 d = io.can[k];
                 got = 1;
             }
@@ -2092,7 +2110,7 @@ static void test_ecu_dm1_not_starved(void)            /* I2 */
     int dm1 = 0;
     for (int i = 0; i < 20000; i++) {
         if (i % 300 == 0) {                   /* a tool polling freeze frames */
-            ecu_can r = { 0x18EAEA01u, 3, { 0xCD, 0xFE, 0x00 } };
+            ecu_can r = { 0x18EA0001u, 3, { 0xCD, 0xFE, 0x00 } };
             ecu_can_rx(&io, &r);
         }
         ticks(&io, 1, 0);
@@ -2832,6 +2850,7 @@ int main(void)
     test_j1939_dm3_acknowledged();
     test_j1939_requests_answered();
     test_j1939_dm2_lamps_now();
+    test_j1939_address_is_engine1();
     test_j1939_dm1_on_change();
     test_j1939_dm1_change_limited();
     test_j1939_oc_key_cycle();

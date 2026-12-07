@@ -344,7 +344,7 @@ answers **U4**, which memo 02 left open.
 
 | Setting | Value |
 |---|---|
-| CAN source address — engine messages | **234** |
+| CAN source address — engine messages | **234** (the DSE's own: see the correction below) |
 | CAN source address — instrumentation | **44** |
 | J1939-75 Instrumentation Enable | Yes |
 | J1939-75 Alarms Enable | No |
@@ -352,6 +352,13 @@ answers **U4**, which memo 02 left open.
 | Coolant temperature | **read from the ECU (ECM)** |
 | Coolant level | **read from the ECU (ECM)** |
 | Engine Type profile selected | `[Development] KOEL 4R4K6KSL90 CRS-878` |
+
+> **Corrected 7 December 2026 (decisions log §51).** "CAN source address
+> (engine messages)" is the address the DSE talks to the ECU *from*
+> (DSE's Configuration Suite manual 057-262, p. 94), and 44 is its
+> J1939-75 instrumentation address: both are the DSE's own. The J1939
+> register gives 234 to the genset controller and 0 to the engine. Our
+> ECU sends from 0.
 
 The engine-type string is the DSE's decoding profile, not the engine's name. It
 is marked `[Development]`. What `CRS-878` denotes is unknown and worth chasing —

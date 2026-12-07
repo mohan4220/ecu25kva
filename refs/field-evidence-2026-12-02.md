@@ -373,13 +373,14 @@ The owner: "ikonnect tool is connected for obd services".
   - if iKonnect recognises the engine ECU by Bosch's identity (its
     NAME), ours will not match. The honest fix is KOEL adding our
     identity to iKonnect, not our ECU copying Bosch's.
-- **Settled without a recording (4 Dec): the source address.** The DSE's
-  configuration (`refs/GP3.314.01.0.PR-DSE4522-config.pdf`) lists
-  "CAN source address (engine messages) 234" with the ECU Data Fail alarm
-  and the SPN ignore list: what the DSE receives. Its own address is 44,
-  "(instrumentation)". So 234 is the ECU's, as ours uses (decisions log
-  §45). The first power-up with the DSE connected tests the link
-  directly: it shows our speed, oil and temperature, or ECU Data Fail.
+- **The source address, settled without a recording (7 Dec, decisions
+  log §51), the other way from a note here on 4 Dec.** DSE's own manual
+  defines "CAN source address (engine messages)" as the address the DSE
+  talks to the ECU *from*, and the J1939 register gives 234 to the
+  genset controller. So 234 and 44 are both the DSE's; our ECU now sends
+  from 0, Engine #1. The first power-up with the DSE connected tests the
+  link directly: it shows our speed, oil and temperature, or ECU Data
+  Fail.
 - **Still open:**
   - the J1939 messages and fault codes it reads. KOEL's iKonnect team
     should have the list;

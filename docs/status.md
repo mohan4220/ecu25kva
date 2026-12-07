@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 7 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–50).
+here"); every change since September is in `docs/decisions-log.md` (§1–51).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -18,7 +18,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 521 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 523 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -30,10 +30,11 @@ hand-written C, and why, is in decisions log §41.
 **J1939 diagnostics checked against SAE J1939-73** (4 Dec, decisions log
 §47, `refs/j1939-73-notes.md`): requests answered or refused (NACK), DM3
 acknowledged, DM1 also on a change, DM2 under the current lamps, the
-occurrence count per the standard, and 0xFE for a failed sensor. The
-source address is settled: the DSE's own configuration expects engine
-messages from 234, which is ours; its own is 44. Still open: the address
-claim and our J1939 identity.
+occurrence count per the standard, and 0xFE for a failed sensor.
+**Our address is now 0** (7 Dec, §51): 234, which we used since September,
+is the DSE's own address, per DSE's manual and the J1939 register; the
+two would have clashed and the DSE would have shut the set down at the
+first run. Still open: the address claim and our J1939 identity.
 
 **The injector's boost-assisted hold, corrected** (4 Dec, decisions log
 §48): §44's budget was a hand calculation that left out the peak and the
@@ -260,7 +261,7 @@ reliable without the machine.
 
 ### Partly answered — 1
 
-**U4** CAN expectations: addresses 234 and 44 confirmed; a running-engine J1939 trace still wanted.
+**U4** CAN expectations: 234 and 44 are the DSE's own addresses, ours is 0 (decisions log §51); the first power-up with the DSE confirms it.
 
 ### Open — 3
 

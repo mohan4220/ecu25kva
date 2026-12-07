@@ -2847,11 +2847,11 @@ The owner: "in the DSE4522 did you take the values related to ecu", then
 `refs/field-evidence-2026-09-18.md`) against the ECU.
 
 **Already used:**
-- the source address 234. **Settled 4 December** from the configuration
-  itself: "CAN source address (engine messages) 234" sits with the ECU
-  Data Fail alarm and the SPN ignore list, the settings for what the DSE
-  receives from the ECU. The DSE's own address is 44, "CAN source address
-  (instrumentation)", for the J1939-75 messages it sends;
+- the source address 234. **Wrong: corrected in §51.** 234 is the DSE's
+  own address, the one it talks to the ECU from (DSE's manual); ours is
+  now 0. (A note added here on 4 December called it settled the other
+  way, from where the setting sits in the printout. DSE's own definition
+  says otherwise.);
 - oil, coolant and coolant level read from the ECU (EFL/P1, ET1);
 - Protect → shutdown, and amber or red → warning;
 - ECU Data Fail → shutdown (we send in every state);
@@ -3219,6 +3219,64 @@ HEX file said the bootloader was full. That file is padded up to
 - **The timings are estimates** from the Cortex-M4 build's instruction
   counts, not measurements. Bring-up step 2 now measures the start-up on
   a scope.
+
+
+---
+
+## 51. Our J1939 address is 0, not 234 (7 December)
+
+Found while building the address claim: the claim needs our identity, and
+checking it against the public J1939 register showed the address was
+wrong. The owner had asked me to work things out from the documents rather
+than ask ("cant you figure out this").
+
+**What was wrong.** Since September our ECU sent everything from address
+234, read from the DSE4522's configuration: "CAN source address (engine
+messages) 234" (`refs/field-evidence-2026-09-18.md`). §45 doubted it ("it
+may be the DSE's own"), and on 4 December I wrongly called it settled.
+
+**What the sources say:**
+- **DSE's own manual** defines the setting: the DSE7410/7420 MKII
+  Configuration Suite manual (057-262 issue 7, p. 94), whose settings
+  carry the same names as your DSE4522's printout: "Set the CAN Source Address
+  the DSE module uses to communicate with the engine's ECU over the
+  CANbus connection", set "to suit the engine ECU's default requirement".
+  So it is the address the DSE *sends from* when it talks to the engine:
+  its requests and speed commands. The 44 is its address for the
+  generator instrumentation it offers (J1939-75).
+- **DSE's engine guide** (057-004) lists, per engine type, the source
+  address the DSE uses towards that ECU: 0xEA (234), 0xDC, 0x2B and others.
+- **The J1939 register** (isobus.net, the same codes as SAE's): in
+  industry group 5, gensets, address 234 is "Generator Set Controller".
+  Address 0 is "Engine #1", for NAME function 0 (engine), instance 0.
+
+**What it would have done.** Two devices on 234, our ECU and the DSE. The
+DSE listens for the engine at its usual address, so it would not have
+recognised our data: "ECU Data Fail", which your DSE is set to answer with
+a shutdown, at the first run.
+
+**The fix.** `J1939_SA` is 0 (`firmware/core/j1939.h`). Requests to 0, or
+to everyone, are ours; anything addressed to 234 is the DSE's and is left
+alone. The models are unchanged: the identifiers are built in C, and the
+Simulink DSE reads our EEC1 payload, not its identifier.
+
+**Proof.**
+- Test first: the tests' identifiers and requests moved to address 0, and
+  a new test (`test_j1939_address_is_engine1`): EEC1 from 0; a request from
+  the DSE (234) to 0 answered (a NACK naming the DSE, for DM5); a request
+  to 234 not answered (no DM2, which goes out only when asked of us).
+  45 checks failed before the change, none after, on both builds.
+- On the way: two tests asked "us" at 234. One then passed for the wrong
+  reason: it checks that DM1 is not starved while a tool polls freeze
+  frames, and its polls were now ignored. Both ask 0 now.
+- Breakages: the address back to 234 fails 47 checks; accepting requests
+  to any address fails the new test. One more, also treating 234 as ours
+  in the acknowledgement path, changes nothing: requests to 234 are
+  already dropped by the request parser before it.
+- `verify.sh` all pass.
+
+**Still to confirm on the bench:** the first power-up with the DSE shows
+our speed, oil pressure and temperature, or "ECU Data Fail" at once.
 
 ---
 

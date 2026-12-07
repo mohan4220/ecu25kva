@@ -7,7 +7,11 @@
 #include "safety.h"
 #include "nvm.h"
 
-#define J1939_SA 234
+/* Our address: 0, Engine #1. Not 234: that is the DSE4522's own, its
+ * "CAN source address (engine messages)", from which it talks to the ECU
+ * (DSE 057-262 p. 94); the J1939 register gives 234 to the genset
+ * controller (decisions log 51). */
+#define J1939_SA 0
 #define LAMP_RED 0x10                /* DM1 byte 1: red stop lamp on */
 #define LAMP_AMBER 0x04              /* DM1 byte 1: amber warning lamp on */
 #define LAMP_PROTECT 0x01            /* DM1 byte 1: engine protect lamp on (the DSE shuts down on it) */
