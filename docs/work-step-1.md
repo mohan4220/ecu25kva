@@ -597,7 +597,7 @@ IGNITION OFF  if ignition = 0
 | `ecu_boostm` | rail < 80 V while running | 500 ms | Warning |
 | `ecu_egrg` | EGR current > 5 A | 1.5 s | Coast, cool 5 s, retry; fault after 3 tries |
 | `ecu_wifg` | Water in fuel | 2 s (2 s to clear) | WIF fault (amber) |
-| `ecu_underg` | rpm < 1350 while running | 3 s | 190 low (amber); clears above 1400 rpm for 1 s |
+| `ecu_underg` | rpm < 1350, armed in RUN once the governor's setpoint has ramped up to its target (else every start would raise it) | 3 s | 190 low (amber); clears above 1400 rpm for 1 s |
 
 ### 6.5 Lamps (`ecu_lamps`)
 

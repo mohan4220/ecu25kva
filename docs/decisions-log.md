@@ -3342,6 +3342,44 @@ J1939-73 decodes those through the sender's NAME.
 `18EEFF00` first (bring-up step 3). Whether iKonnect looks for the
 claim, or for Bosch's identity, shows when it is plugged into our ECU.
 
+
+---
+
+## 53. Corrections, and one decision recorded (7 December)
+
+**Corrections to my own notes**, found on 2 December and made now. None
+changes the code:
+- **Trace 3's calibration data** (`refs/field-evidence-2026-12-02.md`
+  §6.3), re-decoded from the paste: the two 20-point axes start at 0
+  (0, 600 ... 11600 and 0, 50 ... 1200) and sit together under a header
+  `00 14 00 14`, most likely one 20 × 20 map, which appears twice; and
+  not every curve is the neutral 1.0: one falls from 1.5 to 0.
+- **Fault-code names** stated as the SAE titles, which Bosch's own text
+  may not match: P2265 is "range/performance" of the water-in-fuel
+  sensor; P0487 is the EGR *throttle* control circuit, not necessarily
+  the valve.
+- **P0562 does not "fit" 12.04 V:** that is a normal battery. The code was
+  stored from an earlier dip, and its status says it was not failing then.
+- **The traces' times:** the traffic was at about 11:59:41, 12:26:08 and
+  12:52:11, not PCAN's start times (11:56, 12:22, 12:52).
+- **Work Step 1:** the underspeed warning arms in RUN only once the
+  governor's setpoint has ramped up to its target; otherwise every start
+  would raise it.
+- **Status §1:** every circuit block marked "FAILS" there passes today
+  (all 28). The cells now say so, keeping how each first failed.
+
+**Decision recorded: a failed coolant or oil sensor while running stays a
+warning.** With either sensor failed, nothing stops the engine for
+overheating or low oil: our coolant shutdown needs a good reading, the
+DSE's coolant alarms are at 150/200 °C, and its low-oil shutdown reads our
+value. Asked on 30 November and 2 December, unanswered; the owner has
+since asked me to work things out rather than ask again. The owner's rule
+is "follow only Bosch", and a Bosch ECU typically substitutes a value and
+lights the lamp rather than stopping. So it stays as built: the fault is
+amber, the DSE shows it, the engine runs. **To check at bring-up:** with
+the old ECU running the engine, unplug the coolant sensor and note what
+it does and what the DSE shows. If it shuts down, ours should too.
+
 ---
 
 ## Where these came from

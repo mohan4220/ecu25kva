@@ -34,7 +34,7 @@ Asked at 248.1 s, 253.0 s and 320.4 s. The answer each time:
 | DTC (3 bytes) | As an SAE code | Failure-type byte | Status | Status bits |
 |---|---|---|---|---|
 | `05 62 04` | **P0562**, system voltage low | 04 | `AC` | confirmed, pending, failed since the last clear, **warning lamp requested**; not failing at this moment |
-| `22 65 05` | **P2265**, water-in-fuel sensor circuit | 05 | `2A` | confirmed, failed this operation cycle, failed since the last clear; not failing at this moment |
+| `22 65 05` | **P2265**, water-in-fuel sensor: range/performance, by the SAE title as I recall it (Bosch's own text may differ) | 05 | `2A` | confirmed, failed this operation cycle, failed since the last clear; not failing at this moment |
 
 The first two bytes are read as SAE J2012 codes (the top two bits 00 =
 P). The failure-type byte is shown raw: Bosch's own meaning for 04 and 05
@@ -65,7 +65,7 @@ means a KOEL CPCB-certified calibration. That is an inference, not a decode.
 | `1095` | 0 | Unknown (engine speed, with the engine stopped?) |
 | `1059` | 0 | Unknown |
 | `1028` | 0x0B85 = 2949, constant | **294.9 K = 21.8 °C**: a temperature on a cold engine, at 0.1 K |
-| `100D` | 0x025A = 602, constant | **12.04 V**: battery, at 20 mV per bit; it fits P0562 |
+| `100D` | 0x025A = 602, constant | **12.04 V**: battery, at 20 mV per bit. A normal reading: P0562 (system voltage low) was stored from an earlier dip, perhaps cranking or the reflash, and its status says it was not failing then |
 
 The meanings are guesses from plausible scalings. They are recorded so a
 later trace (engine running, the values moving) can confirm or reject
@@ -144,7 +144,7 @@ would confirm them.
 
 | DTC | As an SAE code | Failure-type byte | Status `AF` |
 |---|---|---|---|
-| `04 87 05` | **P0487**, EGR throttle / valve position control circuit | 05 | **failing now**, failed this cycle, pending, confirmed, warning lamp requested |
+| `04 87 05` | **P0487**, EGR throttle control circuit by the SAE title: not necessarily the EGR valve itself | 05 | **failing now**, failed this cycle, pending, confirmed, warning lamp requested |
 | `04 06 00` | **P0406**, EGR position sensor A circuit high | 00 | the same: **failing now** |
 
 The two codes in trace 1 (P0562, P2265) were cleared at 12:27 and did not
@@ -204,7 +204,7 @@ A **flash download** to the old ECU, UDS **0x36 TransferData**:
 | `07E8  02 76 36` / `02 76 37` | The ECU's positive answer to blocks 0x36 and 0x37, about 1.5 ms after each block's last frame |
 | `07E0  1F FD 36 38 ...` | The next block, 0x38, about 49 ms later |
 
-So on 19 Nov 2025, at about 11:56, a tester was **writing software or
+So on 19 Nov 2025, at about 11:59:41, a tester was **writing software or
 calibration into the ECU**. **Confirmed by the owner (2 Dec 2026): this
 trace is the ECU being flashed.** 26 minutes later (trace 1) the tester:
 - read the software ID (`P2232_KCPCB V4.6.0`);
@@ -233,14 +233,15 @@ check and a test run. This is an inference from the order and the times.
 
 Most of the window is zeros. The non-zero parts look like **calibration
 tables**:
-- a count, then a rising axis of 16-bit values:
-  - 20 points: 600, 1800, 2400 ... 11600;
-  - 20 points: 50, 150, 200 ... 1200;
-  - 32 points: 600 ... 1070;
-  - 20 points: 750 ... 1050;
-- curves of 20 or 32 values all equal to **0x2000** (8192). That is 1.0
-  in a common fixed-point format, so these are neutral correction
-  factors;
+- two 20-point axes that **start at 0**, one after the other under a
+  header `00 14 00 14` (20 and 20): 0, 600, 1800 ... 11600 and 0, 50,
+  150 ... 1200. Most likely the two axes of **one 20 × 20 map**, which
+  appears twice (corrected 7 December, re-decoded from the paste);
+- a count, then a rising axis: 32 points, 600 ... 1070; 20 points,
+  750 ... 1050;
+- curves of 20 or 32 values, mostly **0x2000** (8192): 1.0 in a common
+  fixed-point format, so neutral correction factors. **Not all:** one
+  falls from 1.5 (0x3000) to 0, in steps of 0.25;
 - **temperature axes in 0.1 K**: 2431 = −30 °C, 2531 = −20 °C, ...,
   3631-3651 = 90-92 °C, and a 20-point axis from −30 °C to +135 °C.
 
@@ -255,7 +256,7 @@ three traces suggest the same ECU as traces 1 and 2. Not confirmed.
 
 ## 7. The three traces together
 
-| | Trace 3 (11:56) | Trace 1 (12:22) | Trace 2 (12:52) |
+| | Trace 3 (traffic at 11:59:41) | Trace 1 (12:26:08) | Trace 2 (12:52:11) |
 |---|---|---|---|
 | Engine | Stopped | Stopped | **Running, 1500 rpm** |
 | What happens | Reflash (0x36) | Read IDs and faults; clear faults | Read values; faults read |

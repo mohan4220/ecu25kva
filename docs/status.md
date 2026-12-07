@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 7 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–52).
+here"); every change since September is in `docs/decisions-log.md` (§1–53).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -63,6 +63,9 @@ it).
 
 ## 1. Circuit blocks — simulated and passing
 
+**7 December 2026: all 28 blocks pass** (`verify.sh`). "First failed" below
+marks a block that failed when it was written; its fix is recorded under it.
+
 Each block is a SPICE netlist plus a set of falsifiable checks. A block "passes" when
 every claim it makes about itself holds. These are design verification, not layout.
 
@@ -74,12 +77,12 @@ every claim it makes about itself holds. These are design verification, not layo
 | `feed_emi` | VBAT_INJ / VBAT_EGR feed filters, CISPR 25 Class 5 against modelled load harmonics | Passing |
 | `reverse_battery` | Ideal-diode P-FET vs series Schottky | Passing |
 | `transient_clamp` | ISO 7637-2 pulse 2a, +112 V / 2 Ω / 50 µs | Passing |
-| `load_dump` | ISO 7637-2 pulse 5b, 40 V / 0.5 Ω / 400 ms | **FAILS — deliberately** |
+| `load_dump` | ISO 7637-2 pulse 5b, 40 V / 0.5 Ω / 400 ms | Passing (first failed: deliberately) |
 | `buck_preregulator` | 6–40 V to 5 V at 400 kHz | Passing |
-| `sensor_rail` | 5 V sensor distribution, one PTC per group | **FAILS — cold corner** |
-| `mcu_pdn` | 3V3 decoupling impedance, 100 mΩ target | **FAILS — cold corner** |
+| `sensor_rail` | 5 V sensor distribution, one PTC per group | Passing (first failed: cold corner) |
+| `mcu_pdn` | 3V3 decoupling impedance, 100 mΩ target | Passing (first failed: cold corner) |
 | `supervisor` | Watchdog, brownout, fail-safe gate kill path | Passing |
-| `negative_pulses` | ISO 7637-2 pulses 1 and 3a, negative excursions | **FAILS — real gap** |
+| `negative_pulses` | ISO 7637-2 pulses 1 and 3a, negative excursions | Passing (first failed: real gap) |
 
 **Why `load_dump` fails, and why that is correct.** The TVS chosen against pulse 2a
 absorbs 46 J at 116 W under pulse 5b — roughly 100× both its single-pulse energy rating
@@ -115,7 +118,7 @@ that measurement selects a populate option rather than unblocking a redesign.
 
 | Block | What it covers | Status |
 |---|---|---|
-| `injector_boost` | Why the boost stage exists, pins 03/05 | **FAILS — both corners** |
+| `injector_boost` | Why the boost stage exists, pins 03/05 | Passing (first failed: both corners) |
 | `injector_turnoff` | Turn-off recirculation into the boost rail | Passing |
 | `boost_converter` | Injector rail reservoir sizing | Passing |
 
@@ -128,15 +131,15 @@ rail about 2 V per event with no way down.
 
 | Block | What it covers | Status |
 |---|---|---|
-| `metering_unit_pwm` | Pin 88, low-side PWM into the fuel metering solenoid | **FAILS — both corners** |
+| `metering_unit_pwm` | Pin 88, low-side PWM into the fuel metering solenoid | Passing (first failed: both corners) |
 | `relay_driver` | Pins 50/69, low-side FET with flyback | Passing |
-| `egr_hbridge` | Pins 59/81, positional actuator, feedback on 37 | **FAILS — shoot-through** |
+| `egr_hbridge` | Pins 59/81, positional actuator, feedback on 37 | Passing (first failed: shoot-through) |
 
 ### 1.6 Communications — 1 block
 
 | Block | What it covers | Status |
 |---|---|---|
-| `can_termination` | Split vs single termination, J1939 250 kbit/s | **FAILS — tempco** |
+| `can_termination` | Split vs single termination, J1939 250 kbit/s | Passing (first failed: tempco) |
 
 ---
 
