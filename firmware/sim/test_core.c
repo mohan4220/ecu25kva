@@ -1435,6 +1435,45 @@ static void test_nvm_size(void) { CHECK(sizeof(nvm_image) <= 4096); }
 
 static void test_crc32(void) { CHECK(nvm_crc32("123456789", 9) == 0xCBF43926u); }
 
+/* The CRC must stay zlib's, bit for bit, whatever makes it fast: every
+ * byte value from several running states (each table entry, if there is
+ * a table), and a long buffer split at every kind of point (the
+ * bootloader carries the CRC across 256-byte reads). */
+static uint32_t crc32_bitwise(uint32_t crc, const uint8_t *b, uint32_t len)
+{
+    uint32_t c = ~crc;
+    while (len--) {
+        c ^= *b++;
+        for (int k = 0; k < 8; k++)
+            c = c >> 1 ^ (0xEDB88320u & -(c & 1));
+    }
+    return ~c;
+}
+
+static void test_crc32_matches_bitwise(void)
+{
+    static const uint32_t start[] = { 0, 0xFFFFFFFFu, 0x12345678u, 0xCBF43926u };
+    int bad = 0;
+    for (unsigned s = 0; s < sizeof start / sizeof start[0]; s++)
+        for (int v = 0; v < 256; v++) {
+            uint8_t b = (uint8_t)v;
+            bad += nvm_crc32_more(start[s], &b, 1) != crc32_bitwise(start[s], &b, 1);
+        }
+    CHECK(bad == 0);
+    static uint8_t buf[65536 + 7];
+    uint32_t x = 0x9E3779B9u;
+    for (unsigned i = 0; i < sizeof buf; i++) {     /* xorshift: every byte value, no pattern */
+        x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+        buf[i] = (uint8_t)(x >> 24);
+    }
+    uint32_t whole = crc32_bitwise(0, buf, sizeof buf);
+    CHECK(nvm_crc32(buf, sizeof buf) == whole);
+    static const uint32_t cut[] = { 0, 1, 3, 255, 256, 257, 4093, 65536, 65536 + 7 };
+    for (unsigned i = 0; i < sizeof cut / sizeof cut[0]; i++)
+        CHECK(nvm_crc32_more(nvm_crc32(buf, cut[i]), buf + cut[i], (uint32_t)sizeof buf - cut[i]) == whole);
+    CHECK(nvm_crc32_more(0x5A5A5A5Au, buf, 0) == 0x5A5A5A5Au);   /* nothing to add: unchanged */
+}
+
 static void test_nvm_pick(void)
 {
     nvm_fresh(&na); nvm_seal(&na);
@@ -2763,6 +2802,7 @@ int main(void)
     test_ecu_bam_not_split();
     test_nvm_size();
     test_crc32();
+    test_crc32_matches_bitwise();
     test_nvm_pick();
     test_nvm_old_version();
     test_ecu_nvm_load();

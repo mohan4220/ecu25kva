@@ -665,7 +665,10 @@ no silent unit. Once locked
 **The bootloader** (`boot/boot.c`, 32 KiB at the bottom of flash):
 - At reset: if the stay flag is set, stay. Otherwise run the application
   only if its header is good, its CRC matches, and the end-of-line
-  record's hardware revision is inside the header's range.
+  record's hardware revision is inside the header's range. The CRC runs
+  on the 16 MHz reset clock: about 35–40 ms over a 50 KB application, a
+  byte at a time from a table (decisions log §50; bit by bit it took
+  about 0.25 s).
 - Programming: programming session, unlock, erase, download to the
   application base + 64, transfer, exit, then the check routine. **The
   header is written last**, after the CRC of what is in flash matches

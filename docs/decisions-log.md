@@ -3177,6 +3177,51 @@ stays armed.
 
 ---
 
+## 50. The start-up check made fast (7 December)
+
+The owner said "yes" to fixing the slow start-up (4 December), then
+"continue our work".
+
+**The problem.** At reset the bootloader checks the whole application
+before running it (§16): a CRC-32 over about 51 KB, on the 16 MHz reset
+clock. The CRC (`firmware/core/nvm.c`) went bit by bit: seven Cortex-M4
+instructions per bit at the build's `-Os`, about 80 cycles a byte. That
+is **about 0.25 s** before the application runs (I had estimated 0.2 s).
+The DSE's pre-heat is 0 s, so it may crank straight away: about one
+cranking revolution with the ECU not yet running.
+
+**The fix.** The same CRC, a byte at a time from a 256-entry table in
+flash (1 KiB): seven instructions per byte, about 11 cycles. **About
+40 ms**, with the bootloader's 256-byte reads. The application's own uses
+(the fault memory, the end-of-line record) get faster too. Not taken:
+- the full 170 MHz clock first. The application is entered with the chip
+  as reset left it (§16), and undoing the clock costs more than a table;
+- the chip's CRC unit. Faster still, but chip-specific, for a few
+  milliseconds.
+
+**Room.** The bootloader is now 23.9 KB of its 32 KiB: the table added
+1 KB, and 8.8 KB stay free before `boot_info`. (A first reading of its
+HEX file said the bootloader was full. That file is padded up to
+`boot_info`, which is pinned at the end.)
+
+**Proof.**
+- A new test, `test_crc32_matches_bitwise`, holds the CRC to the
+  bit-by-bit loop: every byte value from four running states (so every
+  table entry), a 64 KB buffer, and that buffer split at nine points, as
+  the bootloader carries the CRC across its reads. It passed on the old
+  code first, as the safety net for a rewrite must.
+- Six breakages, one at a time in a copy, each caught: a wrong first or
+  last table entry, no inversion on the way in, a 7-bit index, a shift of
+  7, one byte short. A wrong table entry was caught only by the new test:
+  the old check value alone would have passed it.
+- The bootloader tests and the signed-image check pass unchanged: same
+  CRC. `verify.sh` all pass.
+- **The timings are estimates** from the Cortex-M4 build's instruction
+  counts, not measurements. Bring-up step 2 now measures the start-up on
+  a scope.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
-**As of 4 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–49).
+**As of 7 December 2026.** The current state is this section and §9 ("Resume
+here"); every change since September is in `docs/decisions-log.md` (§1–50).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -18,7 +18,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 520 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 521 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -45,6 +45,12 @@ Still open: a hot 2 Ω coil needs a converter above about 60 mA; the bench
 measures both the converter and the coil. Found on the way (§49): once the
 boost budget was spent, the battery-only hold had no over-current watch
 (ADC1 stopped). It is watched now: a short there is cut in 3 µs.
+
+**The start-up check made fast** (7 Dec, decisions log §50): the
+bootloader's CRC of the application ran bit by bit on the 16 MHz reset
+clock, about 0.25 s before the ECU runs. A byte-wise table makes it about
+40 ms (estimated from the instruction counts; bring-up step 2 measures
+it).
 
 **What still needs the engine or the owner:** the list in §9.
 
