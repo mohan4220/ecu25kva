@@ -92,6 +92,7 @@ Later, flash `boot.hex` and `app_signed.hex` together; after that, updates go ov
 ## 3. CAN and the sensor inputs
 
 1. **CAN:** connect a USB-CAN adapter to J1008: **250 kbit/s on J1008-1/2** (pins 55/77, J1939) and **1000 kbit/s on J1008-4/5** (pins 87/86, the service link; Bosch's rates). Each bus is split-terminated on the board; terminate the adapter end too. Send and receive a frame on each bus.
+   - **With the firmware running, at power-up on 55/77:** the first frame is our address claim, `18EEFF00` (decisions log §52), then EEC1 (`0CF00400`) every 20 ms. Everything we send ends in `00`: our address is 0, Engine #1 (§51).
 2. **Sensors:** put a 10 kΩ potentiometer between each excitation and its SGND on J1005, with the wiper on the matching input. Sweep each one and read the ADC.
    - **The divided channels read about 0–3.07 V for 0–5 V in.** `sensor_ratiometric.cir` checks 5.0 V at the pad giving 3.072 V.
 3. **Battery monitor:** `VBAT_MON` (PB12) should read **1.04 V at 13.5 V** (120 k / 10 k).

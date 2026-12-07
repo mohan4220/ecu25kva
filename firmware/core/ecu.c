@@ -62,6 +62,11 @@ static uint8_t pend_pg;              /* PG_*: due this ms, by the clock or a req
 typedef struct { uint32_t pgn; uint8_t control, to; } ack_t;
 static ack_t ackq[ACKQ_N];
 static uint8_t ackq_n;
+/* the address claim (J1939-81; decisions log 52), once per power-up, so
+ * outside reset_all: the claim is due first of all, again when asked or
+ * contested; lost to a higher-priority NAME, the ECU says only "cannot
+ * claim", after a delay of 0-153 ms from its NAME, until it powers off */
+static uint8_t ac_due, ac_lost, ac_cannot;
 /* DM1 on a change (J1939-73 5.7.1): the DTCs that last sent one, and when */
 #define DM1_CHG_N 8
 typedef struct { uint32_t spn, at_ms; uint8_t fmi; } dm1_chg_t;
@@ -210,6 +215,8 @@ void ecu_init(ecu_io *io)
     io->wdg = 0;
     io->can_n = 0;
     io->can_drops = 0;
+    ac_due = 1;
+    ac_lost = ac_cannot = 0;
     io->nvm_save = io->nvm_slot = 0;
     ms = bg_ms = 0;
     save_req = save_now = saved_once = 0;
@@ -467,6 +474,17 @@ static int send_tp(ecu_io *io, const ecu_can *f, int n)
 static void send_can(ecu_io *io)
 {
     ecu_can f;
+    if (ac_cannot && --ac_cannot == 0) {
+        j1939_addr_claimed(&f, J1939_NULL_SA, j1939_name(eol.serial));
+        queue(io, &f);
+    }
+    if (ac_lost)                        /* our address is another's: say nothing more */
+        return;
+    if (ac_due) {
+        j1939_addr_claimed(&f, J1939_SA, j1939_name(eol.serial));
+        if (queue(io, &f))
+            ac_due = 0;
+    }
     for (uint8_t i = 0; i < ackq_n; i++) {
         j1939_ack(&f, ackq[i].control, ackq[i].to, ackq[i].pgn);
         queue(io, &f);
@@ -532,12 +550,48 @@ static void ack(ecu_io *io, uint8_t control, uint8_t to, uint32_t pgn)
  * (J1939-73 5.2.3): with the data; one addressed to us for a PG we do not
  * have, with a NACK; a DM3 clear asked of us, with an ACK (5.7.3). A
  * request to all is never acknowledged, either way. */
+/* Lost: "cannot claim" after a delay from our NAME's low byte, 0-153 ms
+ * (J1939-81's pseudo-random delay), so two losers rarely collide */
+static void cannot_claim(void)
+{
+    if (!ac_cannot)
+        ac_cannot = (uint8_t)(1 + (uint8_t)j1939_name(eol.serial) * 3 / 5);
+}
+
+/* Another device claims our address: the lower NAME wins (J1939Nm 7.5) */
+static void contest(ecu_io *io, const uint8_t *d)
+{
+    uint64_t theirs = 0;
+    for (int i = 7; i >= 0; i--)
+        theirs = theirs << 8 | d[i];
+    if (ac_lost)
+        return;
+    if (theirs < j1939_name(eol.serial)) {
+        ac_lost = 1;
+        event(io, EV_J1939_LOST, (uint16_t)theirs);
+        cannot_claim();
+    } else {
+        ac_due = 1;
+    }
+}
+
 void ecu_can_rx(ecu_io *io, const ecu_can *f)
 {
+    if ((uint8_t)(f->id >> 16) == 0xEE && f->len == 8) {   /* an address claim */
+        if ((uint8_t)f->id == J1939_SA)
+            contest(io, f->data);
+        return;
+    }
     uint32_t pgn = j1939_request_pgn(f, J1939_SA);
     uint8_t to_us = (uint8_t)(f->id >> 8) == J1939_SA, from = (uint8_t)f->id;
+    if (ac_lost) {                      /* off the network: only "cannot claim", when asked */
+        if (pgn == PGN_ADDR_CLAIMED)
+            cannot_claim();
+        return;
+    }
     switch (pgn) {
     case 0: break;                      /* not a request to us */
+    case PGN_ADDR_CLAIMED: ac_due = 1; break;   /* to all, however asked (J1939Nm 7.6) */
     case PGN_DM1: pend_dm1 = 1; break;
     case PGN_DM2: pend_dm2 = 1; break;
     case PGN_DM4: pend_dm4 = 1; break;

@@ -44,6 +44,22 @@ int  j1939_dm1(ecu_can *out, int max, const faults_t *t, uint8_t lamps);
 #define ACK_NEGATIVE 1u
 void j1939_ack(ecu_can *f, uint8_t control, uint8_t requester, uint32_t pgn);
 
+/* Address claim, PGN 60928 (J1939-81; decisions log 52). Our NAME:
+ * identity number from the unit's serial (21 bits of its CRC-32);
+ * manufacturer code 0, "for experimental or developmental use only" in
+ * the J1939 register, until KOEL has its own; function 0, engine, with
+ * function and ECU instance 0, the only NAME address 0 may carry;
+ * industry group 5, gensets; not arbitrary-address capable: the DSE
+ * expects the engine at 0, so no other address would do. "Cannot claim"
+ * is the same frame from the null address. */
+#define PGN_ADDR_CLAIMED 60928u
+#define J1939_NULL_SA 254
+#define J1939_MFR 0u
+#define J1939_FUNC 0u
+#define J1939_IG 5u
+uint64_t j1939_name(const char serial[16]);
+void j1939_addr_claimed(ecu_can *f, uint8_t sa, uint64_t name);
+
 /* n <= 8: one frame; else a BAM (TP.CM then TP.DT). Returns frames, 0 if > max. */
 int  j1939_tp(ecu_can *out, int max, uint8_t prio, uint32_t pgn, const uint8_t *buf, int n);
 /* previously active DTCs, under the lamps lit now (J1939-73 5.7.2) */

@@ -3280,6 +3280,70 @@ our speed, oil pressure and temperature, or "ECU Data Fail" at once.
 
 ---
 
+## 52. The J1939 address claim (7 December)
+
+The owner: "continue our work"; I had said I would build it, with our own
+identity. Every J1939 ECU must announce itself at power-up and answer when
+asked, and a service tool such as KOEL's iKonnect (a plug-in tool, owner,
+4 December) may find ECUs exactly that way. Until now we did neither, and
+answered a request for it with a NACK.
+
+**Sources** (J1939-81 itself is not to hand): AUTOSAR CP R24-11's J1939
+network management specification (free), and the open-source
+python-can-j1939 for the NAME's bit layout; both agree with what follows.
+
+**What our ECU does:**
+- **At power-up, before anything else,** it sends Address Claimed (PGN
+  60928) from address 0, to everyone. The data follow at once: J1939-81
+  waits 250 ms only for addresses 128-247, which 234 was and 0 is not.
+- **Asked for it**, to us or to everyone, it claims again, always to
+  everyone (J1939Nm 7.6).
+- **Another device claims address 0.** The lower NAME wins (J1939Nm 7.5).
+  If ours is lower, we claim again and carry on. If theirs is, we send
+  "cannot claim" (the same frame from the null address, 254) after 0-153
+  ms (a delay from our NAME's low byte, J1939-81's pseudo-random delay),
+  log `EV_J1939_LOST`, and send nothing else on J1939 until power-off.
+  The DSE then sees "ECU Data Fail" and stops the set, which is right: two
+  engine controllers at one address is a wiring or configuration fault.
+- **Once per power-up:** the claim state lives outside the per-ignition
+  reset.
+
+**Our NAME** (the identity in the claim):
+
+| Field | Value | Why |
+|---|---|---|
+| Identity number | 21 bits of the CRC-32 of the unit's serial (EOL record) | Unique per unit, the same at every power-up |
+| Manufacturer code | 0 | The J1939 register: "for experimental or developmental use only". Kirloskar has no code there |
+| Function, instances | 0 (engine), 0, 0 | The register reserves address 0 to exactly this NAME |
+| Industry group | 5 | "Industrial-Process Control-Stationary (Gen-Sets)" |
+| Arbitrary address capable | no | The DSE expects the engine at 0; no other address would work |
+
+Not Bosch's code (50 or 51 in the register): our ECU must not present
+itself as a Bosch unit. **Before production, KOEL needs its own code**
+from SAE (or a decision to use another). Code 0 also means a tool cannot
+tell whose proprietary SPNs we send (our boost-rail fault, SPN 520192):
+J1939-73 decodes those through the sender's NAME.
+
+**Proof.**
+- Five tests, written first (11 checks failed before the code): the claim
+  is the very first frame and carries the NAME worked out in Python from
+  J1939-81's layout, not from our code; a unit's serial sets its identity;
+  a request for the claim is answered, not refused; a weaker claim on 0 is
+  defended; a stronger one makes us send "cannot claim" inside 154 ms, log
+  it, and fall silent, answering only "cannot claim" when asked again.
+- Ten breakages, one at a time in a copy, each caught: no claim at
+  power-up, the claim after the periodic frames, the request unanswered,
+  the contest decided the wrong way, not silent after losing, the loss
+  not logged, the delay out of range, the industry group a bit low, the
+  identity not from the serial, the claim sent big-endian.
+- Both builds pass; `verify.sh` all pass.
+
+**Still to confirm on the bench:** a PCAN on 55/77 at power-up shows
+`18EEFF00` first (bring-up step 3). Whether iKonnect looks for the
+claim, or for Bosch's identity, shows when it is plugged into our ECU.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

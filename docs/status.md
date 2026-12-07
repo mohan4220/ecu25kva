@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 7 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–51).
+here"); every change since September is in `docs/decisions-log.md` (§1–52).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -18,7 +18,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 523 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 525 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -34,7 +34,11 @@ occurrence count per the standard, and 0xFE for a failed sensor.
 **Our address is now 0** (7 Dec, §51): 234, which we used since September,
 is the DSE's own address, per DSE's manual and the J1939 register; the
 two would have clashed and the DSE would have shut the set down at the
-first run. Still open: the address claim and our J1939 identity.
+first run. **The address claim is built** (7 Dec, §52): our NAME goes
+out first at power-up, is answered on request and defended, and a
+stronger claim on 0 makes us yield. Its manufacturer code is 0, the
+register's "experimental or developmental" code: KOEL needs its own
+before production.
 
 **The injector's boost-assisted hold, corrected** (4 Dec, decisions log
 §48): §44's budget was a hand calculation that left out the peak and the

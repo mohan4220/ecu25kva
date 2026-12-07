@@ -59,6 +59,23 @@ void j1939_ack(ecu_can *f, uint8_t control, uint8_t requester, uint32_t pgn)
     f->data[7] = (uint8_t)(pgn >> 16);
 }
 
+/* J1939-81's layout: identity 0-20, manufacturer 21-31, ECU instance
+ * 32-34, function instance 35-39, function 40-47, vehicle system 49-55,
+ * its instance 56-59, industry group 60-62, arbitrary address 63 */
+uint64_t j1939_name(const char serial[16])
+{
+    uint64_t id = nvm_crc32(serial, 16) & 0x1FFFFFu;
+    return id | (uint64_t)J1939_MFR << 21 | (uint64_t)J1939_FUNC << 40 | (uint64_t)J1939_IG << 60;
+}
+
+void j1939_addr_claimed(ecu_can *f, uint8_t sa, uint64_t name)
+{
+    f->id = j1939_id(6, 0xEEFF, sa);     /* PGN 60928, to the global address */
+    f->len = 8;
+    for (int i = 0; i < 8; i++)
+        f->data[i] = (uint8_t)(name >> 8 * i);
+}
+
 int j1939_tp(ecu_can *out, int max, uint8_t prio, uint32_t pgn, const uint8_t *buf, int n)
 {
     if (n <= 8) {

@@ -368,8 +368,8 @@ The owner: "ikonnect tool is connected for obd services".
   fitted in every set: a technician connects it for service. So it is
   never on the bus in normal running, but:
   - a J1939 tool may begin by asking every device to identify itself (a
-    request for the address claim, PGN 60928). Ours does not answer that
-    yet, so such a tool would not find our ECU at all;
+    request for the address claim, PGN 60928). Ours answers it since 7
+    Dec (decisions log §52), and claims its address at power-up;
   - if iKonnect recognises the engine ECU by Bosch's identity (its
     NAME), ours will not match. The honest fix is KOEL adding our
     identity to iKonnect, not our ECU copying Bosch's.

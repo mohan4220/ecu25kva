@@ -1976,6 +1976,116 @@ static void test_j1939_address_is_engine1(void)
     CHECK(await_id(&io, 0x18FECB00u, 20, NULL) == 0);    /* DM2 goes out only when asked of us */
 }
 
+/* ---- J1939 address claim (J1939-81; AUTOSAR J1939Nm 7.3-7.6; decisions log 52) ---- */
+
+/* Tick n times; the frames with identifier `id` (the queue drained each tick) */
+static int count_id(ecu_io *io, uint32_t id, int n)
+{
+    int c = 0;
+    for (int i = 0; i < n; i++) {
+        ticks(io, 1, 0);
+        for (int k = 0; k < io->can_n; k++)
+            c += io->can[k].id == id;
+        io->can_n = 0;
+    }
+    return c;
+}
+
+/* Another device's address claim, from `sa`, with this NAME */
+static ecu_can claim_from(uint8_t sa, uint64_t name)
+{
+    ecu_can f = { 0x18EEFF00u | sa, 8, { 0 } };
+    for (int i = 0; i < 8; i++)
+        f.data[i] = (uint8_t)(name >> 8 * i);
+    return f;
+}
+
+/* Our NAME with the blank serial: identity 0x1B4B55 (21 bits of the CRC-32
+ * of the 16 serial bytes), manufacturer 0, function 0 (engine), industry
+ * group 5 (gensets), not arbitrary-address capable. Worked out in Python
+ * from J1939-81's layout, not from our code. */
+static const uint8_t NAME_BLANK[8] = { 0x55, 0x4B, 0x1B, 0x00, 0x00, 0x00, 0x00, 0x50 };
+
+static void test_j1939_claim_first(void)
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 1, 0);
+    CHECK(io.can_n >= 1 && io.can[0].id == 0x18EEFF00u && io.can[0].len == 8
+          && memcmp(io.can[0].data, NAME_BLANK, 8) == 0);           /* the first frame of all */
+    int eec1 = 0;
+    for (int k = 1; k < io.can_n; k++)
+        eec1 += io.can[k].id == 0x0CF00400u;
+    io.can_n = 0;
+    CHECK(eec1 || await_id(&io, 0x0CF00400u, 25, NULL) > 0);      /* data at once: address 0 needs
+                                                                    * no 250 ms wait (J1939-81) */
+    CHECK(count_id(&io, 0x18EEFF00u, 3000) == 0);                  /* never again unasked */
+}
+
+static void test_j1939_name_from_serial(void)
+{
+    ecu_io io; ecu_up(&io);
+    eol_record r;
+    eol_default(&r);
+    memcpy(r.serial, "KOEL25-0001", 11);
+    r.passed = 1;
+    eol_seal(&r);
+    ecu_eol_load(&io, &r, &r);
+    ticks(&io, 1, 0);
+    const uint8_t want[8] = { 0x6E, 0xBA, 0x15, 0x00, 0x00, 0x00, 0x00, 0x50 };   /* identity 0x15BA6E */
+    CHECK(io.can_n >= 1 && io.can[0].id == 0x18EEFF00u && memcmp(io.can[0].data, want, 8) == 0);
+}
+
+static void test_j1939_claim_on_request(void)       /* answered, and always to all (J1939Nm 7.6) */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 10, 1);
+    acks_seen = 0;
+    ecu_can r = req_pgn(0xEE00, 0xFF);               /* "who is there?" */
+    ecu_can_rx(&io, &r);
+    ecu_can a = { 0 };
+    CHECK(await_id(&io, 0x18EEFF00u, 2, &a) > 0 && memcmp(a.data, NAME_BLANK, 8) == 0);
+    r = req_pgn(0xEE00, 0);                          /* asked of us */
+    ecu_can_rx(&io, &r);
+    CHECK(await_id(&io, 0x18EEFF00u, 2, NULL) > 0);
+    CHECK(acks_seen == 0);                           /* answered, not refused */
+}
+
+static void test_j1939_claim_defended(void)         /* a lower-priority claim on 0: ours again */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 10, 1);
+    ecu_can c = claim_from(0, 0xFFFFFFFFFFFFFFFFull);
+    ecu_can_rx(&io, &c);
+    CHECK(await_id(&io, 0x18EEFF00u, 2, NULL) > 0);
+    CHECK(count_id(&io, 0x0CF00400u, 100) >= 4);     /* and carries on */
+}
+
+static void test_j1939_claim_lost(void)             /* a higher-priority claim on 0: we yield */
+{
+    ecu_io io; ecu_up(&io);
+    ticks(&io, 10, 1);
+    ecu_can c = claim_from(0, 1);                    /* NAME 1 outranks ours */
+    ecu_can_rx(&io, &c);
+    CHECK(log_event_at(live(), 0)->code == EV_J1939_LOST);
+    ecu_can a = { 0 };
+    int t = await_id(&io, 0x18EEFFFEu, 160, &a);     /* "cannot claim", from the null address */
+    CHECK(t > 0 && t <= 154 && memcmp(a.data, NAME_BLANK, 8) == 0);
+    int any = 0;
+    for (int i = 0; i < 2000; i++) {
+        ticks(&io, 1, 0);
+        any += io.can_n;
+        io.can_n = 0;
+    }
+    CHECK(any == 0);                                 /* then silent: the DSE sees ECU Data Fail */
+    ecu_can r = req_pgn(0xEE00, 0xFF);
+    ecu_can_rx(&io, &r);
+    t = await_id(&io, 0x18EEFFFEu, 160, NULL);
+    CHECK(t > 0 && t <= 154);                        /* asked: "cannot claim" again */
+    r = req_pgn(0xFECA, 0xFF);                       /* anything else: no answer */
+    ecu_can_rx(&io, &r);
+    CHECK(count_id(&io, 0x18FECA00u, 50) == 0);
+}
+
 static void test_j1939_dm1_on_change(void)             /* J1939-73 5.7.1 */
 {
     ecu_io io; ecu_up(&io);
@@ -2851,6 +2961,11 @@ int main(void)
     test_j1939_requests_answered();
     test_j1939_dm2_lamps_now();
     test_j1939_address_is_engine1();
+    test_j1939_claim_first();
+    test_j1939_name_from_serial();
+    test_j1939_claim_on_request();
+    test_j1939_claim_defended();
+    test_j1939_claim_lost();
     test_j1939_dm1_on_change();
     test_j1939_dm1_change_limited();
     test_j1939_oc_key_cycle();

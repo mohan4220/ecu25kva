@@ -341,6 +341,20 @@ Our address is 0, Engine #1. 234 and 44 are the DSE4522's own: 234 is
 the address it talks to the ECU from, 44 its J1939-75 instrumentation
 (decisions log §51).
 
+**The address claim** (PGN 60928, J1939-81; decisions log §52):
+- **At power-up, before anything else:** our NAME, from address 0, to
+  everyone. The data follow at once: address 0 needs no 250 ms wait.
+- **Our NAME:** identity number from the unit's serial (21 bits of its
+  CRC-32), manufacturer code 0 ("for experimental or developmental use
+  only" in the J1939 register, until KOEL has its own), function 0
+  (engine), industry group 5 (gensets), not arbitrary-address capable.
+- **Asked for it** (to us or to everyone): the claim again, to everyone.
+- **Another device claims 0:** a higher NAME (lower priority), and we
+  claim again; a lower NAME wins. Then we send "cannot claim" (the same
+  frame from address 254) after 0–153 ms, log `EV_J1939_LOST`, and send
+  nothing else on J1939 until power-off. The DSE then sees "ECU Data
+  Fail", and stops the set.
+
 **Sent all the time:**
 
 | Message | PGN | Every | Carries |
@@ -362,6 +376,7 @@ at the next 1 ms tick:
 | DM3 | 65228 | Clears stored faults; active faults are untouched. Asked of us, also an acknowledgement (ACK) |
 | DM4 | 65229 | Fault snapshots: speed, load, coolant, then rail, oil, battery, state |
 | HOURS | 65253 | Engine hours |
+| Address Claimed | 60928 | Our claim, to everyone (above) |
 | Anything else | | Asked of us: a "not supported" acknowledgement (NACK). Asked of everyone: nothing. Asked of anyone else (234 is the DSE): not ours |
 
 The acknowledgement is PGN 59392 (J1939-21), sent to everyone (address
