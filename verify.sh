@@ -87,7 +87,7 @@ netlist()    { "$PY" hw/check_netlist.py | tee /dev/stderr | grep -q "schematic 
 proto_sch()  { "$PY" prototype/check_prototype.py | tee /dev/stderr | grep -q "schematic connectivity OK"; }
 schlib()     { "$PY" hw/test_schlib.py; }
 pins()       { "$PY" prototype/stm32_pins.py; }
-scaling()    { "$PY" prototype/check_scaling.py; }
+io_check()   { "$PY" prototype/check_io.py; }
 pcb()        { "$KPY" hw/check_pcb.py | tee /dev/stderr | grep -q "ALL PASS"; }
 proto_pcb()  { (cd prototype && "$PY" -c "
 import test_prototype as T, sys
@@ -117,7 +117,7 @@ step "production netlist" netlist
 step "symbol library" schlib
 step "prototype schematic" proto_sch
 step "prototype MCU pins" pins
-step "prototype scaling against firmware" scaling
+step "prototype I/O against firmware" io_check
 echo "== firmware"
 step "unit tests, hand-written build" unit_ref
 step "unit tests, model-generated build" unit_model

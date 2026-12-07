@@ -85,7 +85,12 @@ void adc_init(void)
     adc_calibrate_enable(ADC2);
     adc_calibrate_enable(ADC3);
 
-    /* ADC2: 47.5 cycles; the sensor dividers are a few k with a capacitor */
+    /* ADC2: 47.5 cycles (1.1 us). Every input has 22 nF at its pin: the
+     * sample comes from that capacitor through 1k (~10 ns), so even the
+     * NTC and potentiometer channels' 61.5k (100k/160k) settle. With 16x
+     * oversampling a channel is converted 16 times in a row, and only the
+     * first carries the last channel's charge: about 0.1 % of the step
+     * between channels, 0.2 degC on the coolant at 104 degC. */
     smp_all(ADC2, 4u);
     scan(ADC2, DMA1_Channel1, DMAMUX1_Channel0, DMAREQ_ADC2, ch2, buf2, AN_N2);
     /* ADC3: 640.5 cycles, VREFINT needs 4 us of sampling */

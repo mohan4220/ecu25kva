@@ -104,10 +104,12 @@ UDS, ISO-TP, the bootloader, flash storage, and the chip drivers
 The models see volts, amps and switch states. The chip layer turns ADC
 counts into those with the scaling in `firmware/stm32/board.h`; the sensor
 models turn volts into units with the front-end values in
-`firmware/core/sensors.c`. `./verify.sh` checks each row against the
-prototype schematic's parts (`prototype/check_scaling.py`, since 7 Dec
-2026, decisions log §54): a changed resistor without the matching constant
-fails it. The pins and ADC channels are `build.py --check`'s.
+`firmware/core/sensors.c`. `./verify.sh` checks every row below against
+the prototype schematic (`prototype/check_io.py`, decisions log §54, §55).
+It starts from the pin the firmware reads, through `board.h`'s channel list
+and ST's pin data, so it checks the circuit the code uses: a changed
+resistor, or two channels swapped, fails it. The pins and alternate
+functions themselves are `build.py --check`'s.
 
 | ECU pin | Signal | Prototype front end | Constant | Model |
 |---|---|---|---|---|
@@ -118,7 +120,7 @@ fails it. The pins and ADC channels are `build.py --check`'s.
 | 80 | Oil pressure | U604 INA592, G = ½, against sensor ground 36 | `G_DIFF` 0.5 | `ecu_sensors` |
 | 41 | Boost pressure | U601 INA592, G = ½, against sensor ground 34 | `G_DIFF` 0.5 | `ecu_sensors` |
 | — | 5 V reference for the ratiometric correction | R207/R208 10k/15k on 5V_MAIN; the sensor supplies U204–U206 (TPS7B4253) track 5V_MAIN | `G_5V_MON` 15/25 | `ecu_sensors`, `ecu_sensaux` |
-| — | Battery (VBAT_PROT) | R308/R309 120k/10k | `G_VBAT` 10/130 | `ecu_diag`, `ecu_mucur`, `ecu_musup`, `ecu_muclose` |
+| 04 | Battery, pin 04 (V_BAT_1R), on PA0 | R601/R602 120k/10k, R603 1k | `G_VBAT` 10/130 | `ecu_diag`, `ecu_mucur`, `ecu_musup`, `ecu_muclose` |
 | — | Injector boost rail | R438 + R439 2 × 499k, R440 24.9k, C421 10 nF | `G_BOOST_MON` 24.9/1022.9 | `ecu_boostg`, `ecu_boostm` |
 | — | Metering valve current | R501 50 mΩ, U501 INA181A1 (gain 20) | `A_PER_V_MU` 1.0 A/V | `ecu_mucur`, `ecu_musup`, `ecu_diag` |
 | — | EGR motor current | R507 20 mΩ, U503 INA181A1 | `A_PER_V_EGR` 2.5 A/V | `ecu_egrg`, `ecu_diag` |
@@ -138,6 +140,24 @@ circuit can read (ADC full scale 3.3 V):
 
 An open NTC reads 4.95 V through the 2.49k and 260k (range fault high);
 an open pressure sensor or potentiometer reads 0 V (range fault low).
+
+Measured, not used: pin 06, the EGR bridge's own feed (R604/R605, PA1),
+and VBAT_MON (R308/R309, PB12, after the reverse-battery FET).
+
+The switches and outputs, also checked by `check_io.py`:
+
+| Signal | On the board | In the firmware |
+|---|---|---|
+| ignition (71), water in fuel (21) | NPN buffer: input high pulls the pad low | `!pin_get`: 1 = on |
+| stop (25), diagnosis (14), droop | 10k to 5 V at the input, contact to ground, NPN buffer | `pin_get`: 1 = contact closed |
+| coolant level (43) | the same; the switch is closed with the level OK | `!pin_get`: `clt_low` 1 = open |
+| main relay (50) | buffer, always enabled, to a low-side FET; pin 71 closes it too | high = relay held |
+| boost cutoff | a diode into the TPS40210's DIS/EN | high = converter stopped |
+| EGR bridge (59 +, 81 −) | two half-bridge drivers, `EGR_EN` on both shutdown inputs | `egr_duty` > 0 drives 59 against 81: + opens |
+| metering valve (88) | low-side driver to the FET over the 50 mΩ shunt | high = coil on; the current sampled mid on-time |
+| crank (52 +, 74 −) | comparator, not inverting | a tooth's centre is a falling edge |
+| cam (46) | open-collector sensor, pulled up | its active edge is falling |
+| injectors | low sides 73, 29, 07 = cylinders 1, 2, 3 (Bosch); banks: 03 for 1 and 3, 05 for 2 | cylinder k fires `INJ_LS_k`; cylinder 2 on bank B |
 
 ## Changing something
 

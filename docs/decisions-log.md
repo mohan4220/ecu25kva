@@ -3419,6 +3419,11 @@ each caught: `G_VBAT`, `NTC_PULLUP`, `A_PER_V_MU`, `G_DIFF` and
 `G_BOOST_MON` changed in a copy of the C, and R309 10k → 12k in a copy of
 the schematic. Until now only the pins and ADC channels were checked
 (`build.py --check`), though `board.h`'s header said the whole file was.
+*Correction, the same day (§55):* the battery row checked the wrong
+divider. The firmware reads pin 04's R601/R602 on PA0; R308/R309 is
+VBAT_MON on PB12, which nothing reads. Both are 120k/10k, so `G_VBAT` was
+right, but the R309 breakage proved nothing. The check, now
+`prototype/check_io.py`, starts from the pin the firmware reads.
 
 **The generated C suits the chip.** Single precision only (no double, no
 non-finite support), no heap, no stdio, no state outside the structures
@@ -3519,6 +3524,105 @@ on simulation-only blocks: three plant gains, and the scenario's battery
 and boost-rail profiles. The learning guide's Lesson 1 answers still hold
 on today's models, after the starter and battery changes of 3–4 December:
 RUN at 1.11 s, the coolant stop at 16.43 s.
+
+---
+
+## 55. The whole prototype schematic against the code the models run in (7 December)
+
+The owner: check the full circuit against the Simulink models and make the
+generated code work on the PCB. The models see the board only through
+the chip layer (`firmware/stm32`) and `ecu.c`, so every signal between them
+was followed in the prototype's netlist, from the pin the firmware reads
+or drives.
+
+**Everything agrees.** No circuit and no constant would make the generated
+code misbehave on this PCB.
+- **Analog inputs (12):** each one's divider, amplifier or shunt, and
+  where it comes from. The battery is pin 04's R601/R602 on PA0 (§54's
+  check had looked at VBAT_MON; corrected there).
+- **Switch inputs (6):** every pad has an NPN buffer, which inverts.
+  - Ignition and water in fuel are active-high inputs, read `!pin_get`.
+  - Stop, diagnosis and droop are contacts to ground, pulled to 5 V at the
+    input: closed reads high.
+  - The coolant level switch is the same kind, and `clt_low` is its open
+    state, read `!pin_get`.
+- **Outputs:**
+  - **Main relay:** a buffer, always enabled, drives a low-side FET, so
+    high holds the relay. Pin 71 closes it through its own FET, which is
+    why the after-run works.
+  - **Boost cutoff:** a diode into the TPS40210's DIS/EN, so high stops
+    the converter.
+  - **EGR bridge:** `EGR_EN` goes to both half-bridge drivers' shutdown
+    inputs. Positive `egr_duty` drives 59 against 81, and Bosch names 59
+    `O_T_EGRPOS`, the bridge's +.
+  - **Metering valve:** a low-side driver turns on the FET over the 50 mΩ
+    shunt. The shunt carries coil current only while the FET is on, so
+    the mid-on-time sample is the average.
+- **Crank and cam:**
+  - The crank comparator does not invert (IN+ from pin 52), so a tooth's
+    centre is a falling edge, as `CRANK_FALLING` says. `board.h` claimed
+    the sheet did not fix this; it does.
+  - The cam sensor is open collector, pulled up on the board, so its
+    active edge is falling.
+- **Injectors:** cylinder k fires `INJ_LS_k`, which reaches Bosch pins 73,
+  29, 07: cylinders 1, 2, 3 by Bosch's pinout. Bosch numbers those low
+  sides 1, 3, 2, its "control order Inj1, Inj3, Inj2", and the board
+  follows the cylinders, not the numbers. Cylinders 1 and 3 share bank A,
+  pin 03 and shunt A, and cylinder 2 has bank B, as the injector stage
+  assumes.
+- **Timing:**
+  - CAN is at 87.5 % sample point at 250 kbit/s (J1939-11) and 88.2 % at
+    1 Mbit/s.
+  - The ADC's 47.5-cycle sampling suits even the 61.5k NTC channels: the
+    22 nF at each pin supplies the sample, and 16× oversampling leaves
+    about 0.2 °C of channel-to-channel error at 104 °C. `adc.c`'s comment
+    said "a few k" and now says why it holds.
+- **Boost thresholds:** the rail runs at 99.7 V ±2 %, and the zener cuts
+  it at 105–119 V. The firmware warns when the rail is held over 104 V,
+  which is what a low-corner zener clamping looks like, and trips at
+  106 V.
+
+**Now checked on every `verify.sh`** (`prototype/check_io.py`, which
+replaces `check_scaling.py`; 46 checks). Each starts from the firmware:
+- `read_inputs`' channel, then `board.h`'s scan list and ST's pin data,
+  then the pin's circuit;
+- each `!` against its buffer;
+- each output's drive path;
+- the edges the timer captures;
+- `inj_logic.c`'s cylinder order and banks against Bosch's pinout.
+
+It also asserts where each analog input comes from. Rail pressure and
+EGR position share one ratio, so swapping their channels would have
+passed every other check.
+
+Twelve deliberate breakages, all as expected:
+- eleven caught: two polarities, the relay, `CRANK_FALLING`, the EGR
+  sign, the low sides in Bosch's channel order, cylinder 3 on bank B, the
+  rail and EGR channels swapped, `NTC_PULLUP`, `G_DIFF`, and R602 in the
+  schematic;
+- one passed, as it should: R309, which the firmware does not read.
+
+**Added to the bring-up:**
+- **Step 3:** the crank and cam edges, with a signal generator, then once
+  on the engine. `board.h` had sent this to a step that did not have it.
+- **Step 4:** the EGR's direction with the real actuator, before any
+  target over 2 %. Bench + on the 59 wire must open the valve and raise
+  the wiper. The wiper's closed and open volts are noted too, against the
+  0.5–4.5 V the firmware assumes. Until the emissions calibration the
+  target table is zeros and the bridge only coasts, so nothing depends on
+  it yet.
+
+**Noted, not changed:**
+- **Measured, not used:** pin 06, the EGR bridge's own feed (PA1), and
+  VBAT_MON (PB12). The EGR diagnoses' battery window reads pin 04, which
+  a broken pin-06 feed leaves healthy. The EGR would then show open load
+  (2791/5) rather than a missing supply. That is still a fault the
+  operator sees, and Bosch's window most likely uses the ECU's own
+  battery reading. A diagnosis of the feed itself would be a new DTC,
+  for when Bosch's code for it is known.
+- **The sensor supplies:** a 5 V fault falls back to the nominal 5 V
+  without a DTC. The three tracking regulators (U204–U206) show a short
+  only as range faults on their own sensors.
 
 ---
 

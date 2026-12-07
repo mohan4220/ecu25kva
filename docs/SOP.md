@@ -286,7 +286,7 @@ committed unless it ends with **ALL PASS**.
 
 | Command (Git Bash, project folder) | Checks | Time |
 | --- | --- | --- |
-| `./verify.sh` | circuits, schematics, MCU pins, the analog scaling against the prototype schematic, both firmware builds, the models against the C, 19 engine scenarios on both builds, service tool, STM32 build | about 10 min |
+| `./verify.sh` | circuits, schematics, MCU pins, the prototype's I/O against the firmware (scaling, channels, polarities, outputs, injector mapping), both firmware builds, the models against the C, 19 engine scenarios on both builds, service tool, STM32 build | about 10 min |
 | `./verify.sh --boards` | the above + production and prototype board checks | + about 10 min |
 | `./verify.sh --matlab` | the above + every model's C generated again and compared with `firmware/gen` (what is flashed), + the Simulink closed loop (47 checks, four runs) | + about 20 min |
 

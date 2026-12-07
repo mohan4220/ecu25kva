@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 7 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–54).
+here"); every change since September is in `docs/decisions-log.md` (§1–55).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -14,12 +14,12 @@ rather than rewritten, so the history of each finding stays readable.
 | Circuit blocks simulated (`sim/run_sim.py`) | **28**, all passing |
 | Engine scenarios (`firmware/sim/run_sil.py`) | **19**, passing on the hand-written and the model-generated build |
 | Simulink component models (`model/model_list.m`) | **27**, each proven bit-exact against the C (b2b); the flashed C regenerated and compared on every `verify.sh --matlab` |
-| Analog scaling against the prototype schematic (`check_scaling.py`) | **18** constants, all agreeing |
+| Prototype I/O against the firmware (`check_io.py`) | **46** checks, all agreeing: scaling, which pin each channel reads, switch and output polarities, crank and cam edges, injector cylinders and banks |
 | Simulink closed loop (`sim_ecu25kva`) | **47 checks**, four runs (start / load / stop; protection; current reading lost and boost overvoltage; crank signal lost) |
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 529 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 532 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -36,6 +36,11 @@ could break the link (each model now keeps its own constants); **Generate
 code** with a model open and unsaved took the unsaved edits into the C and
 then lost them (it now stops and names the model); and the bring-up
 procedure now flashes the model build, not only the hand-written reference.
+**The whole prototype schematic against the code** (7 Dec, §55): every
+input, output, edge and injector the models depend on agrees with the PCB.
+`check_io.py` now checks 46 of them on every `verify.sh`, from the pin the
+firmware reads or drives. The bring-up gained the crank and cam edge check
+and the EGR's direction with the real actuator.
 
 **J1939 diagnostics checked against SAE J1939-73** (4 Dec, decisions log
 §47, `refs/j1939-73-notes.md`): requests answered or refused (NACK), DM3

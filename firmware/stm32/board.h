@@ -5,8 +5,10 @@
  *
  * Pins: prototype/stm32_pins.py (checked against ST's pin data); the AF
  * numbers are ST's GPIO modes file, prototype/lib. A test (build.py
- * --check) compares this file with both; prototype/check_scaling.py
- * compares the analog scaling below with the schematic's parts. */
+ * --check) compares this file with both; prototype/check_io.py checks
+ * the analog scaling, which pin each channel reads, the switch and output
+ * polarities, the crank and cam edges and the injector mapping against the
+ * schematic. */
 #ifndef BOARD_H
 #define BOARD_H
 
@@ -63,9 +65,13 @@
 #define P_CRANK PIN('D', 4)           /* TIM2_CH2, AF2 */
 #define P_CAM PIN('D', 7)             /* TIM2_CH3, AF2 */
 #define AF_TIM2 2u
-/* Which edge is a tooth. The core's interface says falling (ecu.h); the
- * speed-input sheet does not fix the conditioner's polarity, so bring-up
- * step 3 checks it on the scope. 1 = falling, 0 = rising. */
+/* Which edge is a tooth. The core's interface says falling (ecu.h). The
+ * crank comparator U701 does not invert (IN+ from pin 52, VR High), so a
+ * tooth's centre, where the VR voltage falls through zero, is a falling
+ * edge, provided the sensor's + lead is on pin 52 as Bosch's name says:
+ * bring-up step 3 confirms it on the scope. The cam sensor is open
+ * collector, pulled up on the board: its active edge, pulling low, is the
+ * falling one. 1 = falling, 0 = rising (check_io.py). */
 #define CRANK_FALLING 1
 #define CAM_FALLING 1
 

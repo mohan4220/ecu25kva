@@ -97,6 +97,10 @@ Before step 3, flash `boot.hex` and **`app_model_signed.hex`** together (the **B
 2. **Sensors:** put a 10 kΩ potentiometer between each excitation and its SGND on J1005, with the wiper on the matching input. Sweep each one and read the ADC.
    - **The divided channels read about 0–3.07 V for 0–5 V in.** `sensor_ratiometric.cir` checks 5.0 V at the pad giving 3.072 V.
 3. **Battery monitor:** `VBAT_MON` (PB12) should read **1.04 V at 13.5 V** (120 k / 10 k).
+4. **Crank and cam edges** (decisions log §55): a signal generator, a 1 kHz sine of 2 V peak, + on J1006 `CRANK_HI_52` and − on `CRANK_LO_74`.
+   - TP19 (`CRANK_EDGE`) is high on the positive half and **falls where the sine falls through zero**. The comparator does not invert, and the firmware takes a falling edge as a tooth (`CRANK_FALLING` 1).
+   - Pull `CAM_FREQ_46` to GND through a switch: TP20 (`CAM_EDGE`) falls when it closes, the edge the firmware takes (`CAM_FALLING` 1).
+   - On the engine, check once that TP19 falls where the sensor's own signal, 52 against 74, falls through zero. If it falls on the rising crossings, the sensor's leads are the other way round from Bosch's naming: set `CRANK_FALLING` to 0, and change `check_io.py`'s expectation with it.
 
 ## 4. Pin 06 (EGR), then firing the injectors
 
@@ -104,6 +108,12 @@ Before step 3, flash `boot.hex` and **`app_model_signed.hex`** together (the **B
 - TP3 VBAT_EGR should read about 13.5 V.
 - Load the EGR outputs (J1004-2/-3) with a 10 Ω, 25 W resistor.
 - The EGR bridge stays coasting until firmware raises `EGR_EN`.
+
+**The EGR's direction, with the real actuator** (decisions log §55). Do this before any EGR target above 2 %; until the emissions calibration the target table is all zeros and the bridge only coasts.
+- Connect the actuator's sensor (15, 37, 36) to the board. Put its motor wires on a bench supply instead of J1004: + on the wire for 59, − on the wire for 81, 1 A limit, raised slowly to about 3 V.
+- **The valve must open, and the wiper (37 against 36) must rise.** That is what the firmware assumes: it drives 59 positive to open (`egr_duty` > 0; Bosch names 59 `O_T_EGRPOS`), and reads a rising wiper as opening.
+- Note the wiper's volts fully closed and fully open. The firmware assumes 0.5–4.5 V for 0–100 % (`sensors.c`), with its range faults at 0.2 and 4.8 V.
+- If either goes the other way, record it: the loop's sign must change before the EGR is calibrated.
 
 **Injectors:** put a dummy load on each injector output in J1003: 0.2 Ω + 200 µH, or a real injector on a bench.
 
