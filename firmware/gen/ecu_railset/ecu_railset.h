@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_railset'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Mon Nov 16 14:13:03 2026
+ * C/C++ source code generated on : Mon Dec  7 12:28:51 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -37,10 +37,26 @@
 #define rtmSetErrorStatus(rtm, val)    ((rtm)->errorStatus = (val))
 #endif
 
+/* Constant parameters (default storage) */
+typedef struct {
+  /* Computed Parameter: table_tableData
+   * Referenced by: '<Root>/table'
+   */
+  real32_T table_tableData[10];
+
+  /* Computed Parameter: table_bp01Data
+   * Referenced by: '<Root>/table'
+   */
+  real32_T table_bp01Data[10];
+} ConstP_ecu_railset_T;
+
 /* Real-time Model Data Structure */
 struct tag_RTM_ecu_railset_T {
   const char_T * volatile errorStatus;
 };
+
+/* Constant parameters (default storage) */
+extern const ConstP_ecu_railset_T ecu_railset_ConstP;
 
 /* Model entry point functions */
 extern void ecu_railset_initialize(RT_MODEL_ecu_railset_T *const ecu_railset_M,

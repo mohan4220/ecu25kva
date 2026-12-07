@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_sensors'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Sun Nov 22 23:36:05 2026
+ * C/C++ source code generated on : Mon Dec  7 12:35:22 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -21,12 +21,6 @@
 #define ecu_sensors_private_h_
 #include "rtwtypes.h"
 #include "ecu_sensors_types.h"
-
-extern const real32_T rtCP_pooled_cnqlSyfc6a9k[5];
-
-#define rtCP_val_z_InitialCondition    rtCP_pooled_cnqlSyfc6a9k  /* Computed Parameter: rtCP_val_z_InitialCondition
-                                                                  * Referenced by: '<Root>/val_z'
-                                                                  */
 #endif                                 /* ecu_sensors_private_h_ */
 
 /*

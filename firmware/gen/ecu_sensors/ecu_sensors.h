@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_sensors'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Sun Nov 22 23:36:05 2026
+ * C/C++ source code generated on : Mon Dec  7 12:35:22 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -51,11 +51,22 @@ typedef struct {
   uint8_T fmi_z_DSTATE[5];             /* '<Root>/fmi_z' */
 } DW_ecu_sensors_T;
 
+/* Constant parameters (default storage) */
+typedef struct {
+  /* Computed Parameter: val_z_InitialCondition
+   * Referenced by: '<Root>/val_z'
+   */
+  real32_T val_z_InitialCondition[5];
+} ConstP_ecu_sensors_T;
+
 /* Real-time Model Data Structure */
 struct tag_RTM_ecu_sensors_T {
   const char_T * volatile errorStatus;
   DW_ecu_sensors_T *dwork;
 };
+
+/* Constant parameters (default storage) */
+extern const ConstP_ecu_sensors_T ecu_sensors_ConstP;
 
 /* Model entry point functions */
 extern void ecu_sensors_initialize(RT_MODEL_ecu_sensors_T *const ecu_sensors_M,

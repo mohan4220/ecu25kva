@@ -1,7 +1,8 @@
 function build_all(names)
 %BUILD_ALL  Build every model (.slx) in model/ from its script.
-%   The .slx files are outputs: edit mdl_<name>.m, not the model, then
-%   run build_all and gen_code. Constants come from the C (ecu_params).
+%   This replaces each .slx: an edit made only in Simulink is lost, so
+%   every edit goes into mdl_<name>.m too (model/README.md, "Changing
+%   something"). Then gen_code. Constants come from the C (ecu_params).
 here = fileparts(mfilename('fullpath'));
 addpath(here, fullfile(here, 'lib'));
 P = ecu_params();

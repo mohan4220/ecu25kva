@@ -3382,6 +3382,146 @@ it does and what the DSE shows. If it shuts down, ours should too.
 
 ---
 
+## 54. The Simulink models verified for code generation (7 December)
+
+The owner is starting to study the models and asked for errors and
+improvements, whether they match the schematic, and, above all, whether
+what is flashed is the code they generate. §42 (24 Nov) did a one-off
+version of the first and last; this makes them permanent checks and adds
+the schematic.
+
+**What is flashed is what the models generate.** All 27 models generated
+again in MATLAB R2026a into a scratch folder: each of the 113 files equals
+`firmware/gen` apart from its date and version stamp lines. The models
+rebuilt from their `mdl_*.m` scripts and generated again: identical too.
+So the scripts, the `.slx` models and the C in `app_model` agree, and
+either can be studied.
+
+**The models match the prototype schematic.** The models see volts and
+amps: the chip layer scales the ADC with `board.h`, and the sensor models
+are built with the NTC front end in `sensors.c`. All 18 such numbers,
+worked out from the parts in the prototype's netlist, agree:
+- the 2.49k NTC pull-ups on pins 33 and 79 and the 100k/160k across them
+  (`NTC_PULLUP`, `NTC_LOAD`);
+- the 10k/16k and 100k/160k dividers (`G_RATIO`), and the INA592s at
+  G = ½ (`G_DIFF`);
+- the 5V_MAIN, battery, boost-rail and pin-09 dividers;
+- the 5, 20 and 50 mΩ shunts on INA181A1s (`A_PER_V_*`).
+
+Every threshold a model compares a measurement with is inside what its
+circuit reads (the table is in `model/README.md`). The closest is the
+metering valve's 3.0 A over-current against about 3.28 A readable. The
+three sensor supplies (TPS7B4253, ADJ on 5V_MAIN) track the rail the 5 V
+monitor measures, so the ratiometric correction uses the right one.
+**Now checked on every `verify.sh`** (`prototype/check_scaling.py`, a new
+step): it derives each constant from the parts. Six deliberate breakages,
+each caught: `G_VBAT`, `NTC_PULLUP`, `A_PER_V_MU`, `G_DIFF` and
+`G_BOOST_MON` changed in a copy of the C, and R309 10k → 12k in a copy of
+the schematic. Until now only the pins and ADC channels were checked
+(`build.py --check`), though `board.h`'s header said the whole file was.
+
+**The generated C suits the chip.** Single precision only (no double, no
+non-finite support), no heap, no stdio, no state outside the structures
+the glue owns. Every model is called at the 1 ms its integrators assume
+(`ecu_params.m`'s `DT`, every caller's `dt_s`). The microsecond timer
+wraps every 71.6 minutes: the crank decoder's time differences come out
+modulo 2³², and `test_crank_wrap` passes on the generated build. In b2b,
+26 of its 28 lines differ by exactly 0, the rail-setpoint and
+start-of-injection tables in the last bit.
+
+**Fixed.**
+1. **Generating one model could break the build.** Four models
+   (`ecu_soi`, `ecu_railset`, `ecu_egrtgt`, `ecu_sensors`) kept their
+   tables in one shared file, `firmware/gen/shared/const_params.c`, which
+   Simulink writes with the constants of the models built in its work
+   folder. After **Clean project**, or on another PC, `gen_code({'ecu_soi'})`
+   (the single-model run the learning guide and the handoff teach) rewrote it
+   with 2 of the 7 constants. Shown: the firmware then fails to link, 5
+   undefined symbols, the other three models' tables. Now each model's
+   constants are in its own files (`GenerateSharedConstants` off, in
+   `lib/mb.m` and saved in all 27 models), and every `gen_code` run
+   starts from an empty work folder, so the C depends on the models alone.
+   Generated again with the fix: the four models' tables moved from
+   `shared/const_params.c` into their own `<model>_data.c`
+   (`<model>_ConstP`, the same values, each naming the block it belongs
+   to), `const_params.c` is gone, and no other model's C changed beyond the
+   stamp lines. `gen_code({'ecu_soi'})` from an empty folder now leaves the
+   firmware linking. b2b: the same 28 lines, the same differences.
+2. **Nothing checked that the flashed code is what the models generate.**
+   A model saved without **Generate code** left `firmware/gen`, and with
+   it the board, b2b and the scenarios, on the old code while Simulate ran
+   the new. `gen_code({}, 'check')` generates every model into a scratch
+   folder and fails on any difference from `firmware/gen` but the stamp
+   lines; it is the first MATLAB step of `verify.sh --matlab`. Tried: one
+   constant in `firmware/gen/ecu_gov/ecu_gov.c` changed by hand (1500 →
+   1501 rpm, then put back), and the check named the file and failed. The
+   trial also showed that a shared file's header names the model that
+   first needed it, which depends on the run, so that line is a stamp too.
+3. **The bring-up never flashed the model build.** Step 2 flashes
+   `app_standalone.hex` and then `app_signed.hex`, both the hand-written
+   reference; `app_model_signed.hex`, the build that goes on the engine
+   (and the one the **Bootloader** button flashes), was not mentioned, nor
+   was its tick time. Now step 2 ends with the bootloader and
+   `app_model_signed.hex`, and `tick_max_cycles` is read again on it; the
+   reference build stays for telling a model problem from a board
+   problem. `firmware/stm32/README.md`'s table and commands said the same
+   and now name the model build.
+4. **Documents.**
+   - The learning guide called `ecu_gov` a MATLAB Function model (it is a
+     block diagram) and named two kinds of model. There are three: 6 block
+     diagrams, 12 MATLAB Function blocks, 9 Stateflow charts.
+   - `model/README.md` said six charts (nine), two tables (three) and two
+     closed-loop runs (four). It now has the models-to-schematic table.
+   - `build_all.m`'s help said to edit only the scripts, while the README
+     said to edit in Simulink. Both now say an edit goes into the script too.
+5. **Generate code with a model open and unsaved** generated the unsaved
+   edits into the C, then closed the model without saving. The C came from
+   a model that existed nowhere, and the edits were lost. `gen_code` now
+   stops and names the model, and closes only the models it opened.
+   Tried: a test edit to `ecu_gov`, refused, the edit kept.
+
+**For studying:** `study_report('ecu_gov')` opens Embedded Coder's report
+for one model: block to C and back, and the code's size and stack. It is
+generated in a scratch folder, and the model is not changed (learning
+guide, Lesson 4).
+
+**Noted, not changed.**
+- **NaN.** With non-finite support off, the generated code assumes finite
+  numbers: the sensors' `!(v <= 4.8)` came out as `v > 4.8`, so a NaN would
+  read as a good sensor where the hand-written C calls it a fault. It
+  cannot reach the models on the board: ADC counts are finite, the VDDA
+  reading is guarded (`adc_vdda`), and the trims are range-checked before
+  use, with NaN failing (`eol_trims_ok`).
+- **The last bit on the chip.** b2b builds with `-ffp-contract=off`; the
+  STM32 build uses clang's default, which may fuse a multiply and an add on
+  the Cortex-M4F. The board can then differ from the proven arithmetic in
+  the last bit, harmlessly; the flag in `build.py` would make the proof
+  cover the board exactly.
+- **`ecu_injdur`'s float-to-integer conversion** is generated with a wrap
+  emulation (`fmodf`, `truncf`): correct and a little slower, and the
+  durations are in range anyway (`EfficientFloat2IntCast` would remove it).
+- **The top model is a harness, never flashed.** Its underspeed arming
+  uses 1499 rpm, the isochronous setpoint less 1, where `ecu.c` arms at the
+  drooped setpoint. The harness runs with droop off, where the two agree.
+- **Calibration is compiled in** (inlined parameters): a calibration change
+  is a rebuild and a reflash. Right for the prototype. A production ECU
+  usually keeps its tables in a calibration area, with an A2L file for a
+  calibration tool; that is for later.
+
+**Checks.** `./verify.sh --matlab`: all 18 steps pass, the 47 Simulink
+checks included, and so do its two new ones (the scaling against the
+schematic, and the generated code against the models). The diagnostic
+sweeps were run again (last on 24 Nov). Every model compiles clean under
+the strict checks. The two closed-loop runs raise no overflow,
+saturation, bounds or range warning; they raise only single-precision
+rounding notices, which the project's settings switch off on purpose,
+on simulation-only blocks: three plant gains, and the scenario's battery
+and boost-rail profiles. The learning guide's Lesson 1 answers still hold
+on today's models, after the starter and battery changes of 3–4 December:
+RUN at 1.11 s, the coolant stop at 16.43 s.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

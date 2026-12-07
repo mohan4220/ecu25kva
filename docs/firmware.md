@@ -762,7 +762,8 @@ counters, DTCs), and `gov_setpoint` stays hand-written in both builds.
 repository runs the circuits, schematics, both firmware builds, the
 back-to-back test, both sets of scenarios and the service tool, and
 names whatever failed. `--boards` adds the KiCad board checks,
-`--matlab` the Simulink closed loop. Run it before every commit that
+`--matlab` the models' C generated again and compared with
+`firmware/gen`, and the Simulink closed loop. Run it before every commit that
 touches `firmware/`, `model/` or `hw/`.
 
 **Building it:** `make test-model` (unit tests) and

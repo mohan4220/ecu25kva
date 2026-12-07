@@ -113,11 +113,20 @@ Then find, in `firmware/core/diag.h`, the line that sets 104 °C.
 
 ## Lesson 3 — Reading a component model
 
-There are two kinds.
+There are three kinds.
 
-**Simulink with a MATLAB Function block** (most of them: `ecu_gov`,
-`ecu_diag`, `ecu_crank` …). Open `ecu_diag.slx`, double-click `cond`. You
-see plain MATLAB, each line mirroring `diag.c`. Note the habits:
+**Simulink block diagrams** (six: `ecu_gov`, `ecu_rail`, `ecu_injdur`, and
+the three tables `ecu_railset`, `ecu_soi`, `ecu_egrtgt`). Open
+`ecu_gov.slx`: the PI loop drawn as Sum, Gain, Product, Switch, MinMax,
+Saturation and Unit Delay blocks. The comment at the top of `model/mdl_ecu_gov.m`
+writes the same arithmetic as seven lines of equations; find each line in
+the diagram.
+
+**Simulink with a MATLAB Function block** (twelve: `ecu_sensors`,
+`ecu_sensaux`, `ecu_safety`, `ecu_j1939`, `ecu_mucur`, `ecu_egrpos`,
+`ecu_diag`, `ecu_musup`, `ecu_muclose`, `ecu_lamps`, `ecu_crank`,
+`ecu_crankrd`). Open `ecu_diag.slx`, double-click `cond`. You see plain
+MATLAB, each line mirroring `diag.c`. Note the habits:
 
 - every number is `single(...)`; there is no `double` arithmetic anywhere,
   because the chip's image check forbids double-precision routines;
@@ -125,8 +134,9 @@ see plain MATLAB, each line mirroring `diag.c`. Note the habits:
 - the thresholds were written in by the script from `diag.h`; they are not
   typed in the model.
 
-**Stateflow charts** (`ecu_mode`, `ecu_deb`, the six guards, `ecu_spdst`,
-`ecu_relay`). Open `ecu_deb.slx`: two states, CLEAR and ACTIVE, and two
+**Stateflow charts** (nine: `ecu_mode`, `ecu_deb`, `ecu_spdst`, and the
+six guards `ecu_boostg`, `ecu_boostm`, `ecu_egrg`, `ecu_wifg`,
+`ecu_underg`, `ecu_relay`). Open `ecu_deb.slx`: two states, CLEAR and ACTIVE, and two
 transitions with counters. Then open `ecu_mode.slx`: OFF, WAIT, CRANK, RUN,
 SHUTDOWN.
 
@@ -150,6 +160,18 @@ gen_code({'ecu_diag'})
 
 Open `firmware/gen/ecu_diag/ecu_diag.c` beside `firmware/core/diag.c`. The
 same comparisons, in the same order, the thresholds as literals.
+
+**To see which block each line came from:**
+
+```matlab
+study_report('ecu_gov')
+```
+
+This is Embedded Coder's report for one model, generated into a scratch
+folder (`firmware/gen` is not touched). Click a link in the C to highlight
+its block in the model. The code metrics page gives the code's size and
+its stack. A block diagram such as `ecu_gov` is the best place to start:
+each Sum, Gain and Switch becomes a line or two you can find.
 
 Then open `firmware/core/model_glue.c` and find `diag_cond`: with
 `ECU_MODEL` defined, the firmware's `diag_cond()` calls
@@ -246,6 +268,7 @@ commits alongside.
 | `\b` in a MATLAB regex | not supported | `\<` and `\>` |
 | `setBlockParameter` with two parameters | "Not enough input arguments" | repeat the block path before each parameter |
 | editing an `.slx`, then `build_all` | your edit is gone | change the `mdl_*.m` script |
+| a model saved, **Generate code** not pressed | the board runs the old code, and b2b and the scenarios test the old code too | `./verify.sh --matlab`: its first step generates every model again and fails on any difference from `firmware/gen` |
 | an interrupt path as a model | the call and the state packing add microseconds | keep microsecond interrupts in C (the injector stage, §41) |
 
 ---
@@ -259,6 +282,7 @@ commits alongside.
 | `model/model_list.m` | which models exist, in build order |
 | `model/ecu_params.m` | reads every constant from `firmware/core` |
 | `model/build_all.m`, `gen_code.m`, `ecu_project.m` | build, generate, the buttons |
+| `model/study_report.m` | one model's code-generation report, block to C and back |
 | `model/lib/` | `mb` (model building), `mfun` (MATLAB Function blocks), `sfb` (Stateflow) |
 | `model/test/b2b.c`, `run_b2b.sh` | the back-to-back proof |
 | `model/test/sim_ecu25kva.m` | the four closed-loop runs and their 47 checks |

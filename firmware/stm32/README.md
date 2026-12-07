@@ -22,21 +22,21 @@ Outputs in `firmware/stm32/build/` (not committed; one command rebuilds them):
 
 | File | What | Flash with |
 |---|---|---|
-| `app_standalone.hex` | the application alone at 0x08000000, no bootloader | SWD, **the first thing on a new board** |
+| `app_standalone.hex` | the hand-written build alone at 0x08000000, no bootloader | SWD, **the first thing on a new board** |
 | `boot.hex` | the bootloader, 32 KiB at 0x08000000 | SWD, once |
-| `app_signed.hex` | the application with the header the bootloader accepts (any hardware revision) | SWD, with `boot.hex` |
-| `app.bin` | the application for the service tool's `flash` command | USB or CAN channel 2 |
-| `app_model.*` | the same, built with `ECU_MODEL` (the Simulink code) | as above |
+| `app_model_signed.hex` | **the application that goes on the engine**: built with `ECU_MODEL`, the code generated from the Simulink models, with the header the bootloader accepts (any hardware revision) | SWD, with `boot.hex` |
+| `app_model.bin` | the same for the service tool's `flash` command | USB or CAN channel 2 |
+| `app_signed.hex`, `app.bin` | the hand-written reference build in the same two forms: the same test on both tells a model problem from a board problem | as above |
 
 ```bash
 # SWD on J301, ST-LINK V3 (STM32CubeProgrammer, or OpenOCD)
 STM32_Programmer_CLI -c port=SWD -w firmware/stm32/build/app_standalone.hex -v -rst
-STM32_Programmer_CLI -c port=SWD -w firmware/stm32/build/boot.hex -w firmware/stm32/build/app_signed.hex -v -rst
+STM32_Programmer_CLI -c port=SWD -w firmware/stm32/build/boot.hex -w firmware/stm32/build/app_model_signed.hex -v -rst
 openocd -f interface/stlink.cfg -f target/stm32g4x.cfg -c "program firmware/stm32/build/app_standalone.hex verify reset exit"
 
 # then, with the bootloader in place, over USB (J302) or CAN channel 2
 .venv/bin/python firmware/tools/ecu_service.py --link usb:COM5 --secret key.bin flash \
-    firmware/stm32/build/app.bin --sw-ver 0x00010000 --hw-min 0x0000 --hw-max 0xFFFF
+    firmware/stm32/build/app_model.bin --sw-ver 0x00010000 --hw-min 0x0000 --hw-max 0xFFFF
 ```
 
 The option bytes must be as the chip ships: **DBANK = 1** (dual bank, 2 KiB

@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_egrtgt'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.2
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Thu Nov 26 09:16:20 2026
+ * C/C++ source code generated on : Mon Dec  7 12:40:47 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -20,7 +20,6 @@
 #include "ecu_egrtgt.h"
 #include "rtwtypes.h"
 #include "look1_iflf_binlcapw.h"
-#include "ecu_egrtgt_private.h"
 
 /* Model step function */
 void ecu_egrtgt_step(RT_MODEL_ecu_egrtgt_T *const ecu_egrtgt_M, real32_T
@@ -31,7 +30,7 @@ void ecu_egrtgt_step(RT_MODEL_ecu_egrtgt_T *const ecu_egrtgt_M, real32_T
    *  Lookup_n-D: '<Root>/table'
    */
   *ecu_egrtgt_Y_target_pct = look1_iflf_binlcapw(ecu_egrtgt_U_fuel_mg,
-    rtCP_table_bp01Data, rtCP_table_tableData, 1U);
+    ecu_egrtgt_ConstP.table_bp01Data, ecu_egrtgt_ConstP.table_tableData, 1U);
   UNUSED_PARAMETER(ecu_egrtgt_M);
 }
 

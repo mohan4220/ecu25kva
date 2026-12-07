@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_sensors'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Sun Nov 22 23:36:05 2026
+ * C/C++ source code generated on : Mon Dec  7 12:35:22 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -21,7 +21,6 @@
 #include <math.h>
 #include "rtwtypes.h"
 #include <string.h>
-#include "ecu_sensors_private.h"
 
 /* Model step function */
 void ecu_sensors_step(RT_MODEL_ecu_sensors_T *const ecu_sensors_M, real32_T
@@ -200,7 +199,8 @@ void ecu_sensors_initialize(RT_MODEL_ecu_sensors_T *const ecu_sensors_M,
 
     /* InitializeConditions for UnitDelay: '<Root>/val_z' */
     for (i = 0; i < 5; i++) {
-      ecu_sensors_DW->val_z_DSTATE[i] = rtCP_val_z_InitialCondition[i];
+      ecu_sensors_DW->val_z_DSTATE[i] =
+        ecu_sensors_ConstP.val_z_InitialCondition[i];
     }
 
     /* End of InitializeConditions for UnitDelay: '<Root>/val_z' */

@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_soi'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Mon Nov 16 14:13:31 2026
+ * C/C++ source code generated on : Mon Dec  7 12:41:27 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -37,10 +37,26 @@
 #define rtmSetErrorStatus(rtm, val)    ((rtm)->errorStatus = (val))
 #endif
 
+/* Constant parameters (default storage) */
+typedef struct {
+  /* Computed Parameter: table_tableData
+   * Referenced by: '<Root>/table'
+   */
+  real32_T table_tableData[8];
+
+  /* Computed Parameter: table_bp01Data
+   * Referenced by: '<Root>/table'
+   */
+  real32_T table_bp01Data[8];
+} ConstP_ecu_soi_T;
+
 /* Real-time Model Data Structure */
 struct tag_RTM_ecu_soi_T {
   const char_T * volatile errorStatus;
 };
+
+/* Constant parameters (default storage) */
+extern const ConstP_ecu_soi_T ecu_soi_ConstP;
 
 /* Model entry point functions */
 extern void ecu_soi_initialize(RT_MODEL_ecu_soi_T *const ecu_soi_M, real32_T

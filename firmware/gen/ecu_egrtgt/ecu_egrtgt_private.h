@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_egrtgt'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.2
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Thu Nov 26 09:16:20 2026
+ * C/C++ source code generated on : Mon Dec  7 12:40:47 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -21,16 +21,6 @@
 #define ecu_egrtgt_private_h_
 #include "rtwtypes.h"
 #include "ecu_egrtgt_types.h"
-
-extern const real32_T rtCP_pooled_autoYeEOFgsM[2];
-extern const real32_T rtCP_pooled_rsLA6kKCjOMt[2];
-
-#define rtCP_table_tableData           rtCP_pooled_autoYeEOFgsM  /* Computed Parameter: rtCP_table_tableData
-                                                                  * Referenced by: '<Root>/table'
-                                                                  */
-#define rtCP_table_bp01Data            rtCP_pooled_rsLA6kKCjOMt  /* Computed Parameter: rtCP_table_bp01Data
-                                                                  * Referenced by: '<Root>/table'
-                                                                  */
 #endif                                 /* ecu_egrtgt_private_h_ */
 
 /*

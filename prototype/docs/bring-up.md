@@ -84,7 +84,8 @@ Build the firmware with `.venv/bin/python firmware/stm32/build.py` and flash **`
 - `WDT_KICK` (PC11) shows a falling edge every **10 ms**, and the reset train on NRST stops.
 - With the debugger, read `tick_max_cycles`: it must stay well under 170000 (1 ms).
 
-Later, flash `boot.hex` and `app_signed.hex` together; after that, updates go over USB with the service tool (`firmware/stm32/README.md`).
+Before step 3, flash `boot.hex` and **`app_model_signed.hex`** together (the **Bootloader** button on `model/ecu25kva.slx` does both): the model-generated build, the one that goes on the engine. `app_standalone.hex` above and `app_signed.hex` are the hand-written reference build; if a later step misbehaves, the same step on `app_signed.hex` tells a model problem from a board problem (decisions log §54). After that, updates go over USB with the service tool (`firmware/stm32/README.md`).
+- **Read `tick_max_cycles` again on this build:** the generated code's 1 ms tick, the one the engine will run. It must also stay well under 170000.
 - **Measure the start-up once both are in:** on a scope, the ECU's supply switching on and the first frame on CAN H (pins 55/77). The bootloader's check of the application should take about 40 ms of it (decisions log §50). Much longer means the check is running bit by bit, or on a slower clock than the 16 MHz it expects.
 
 **The supervisor will reset the MCU every few tens of milliseconds** unless the firmware kicks `WDT_KICK` (PC11) at 5–20 ms intervals (decisions log 11). With no firmware, a reset pulse train on NRST is correct behaviour, not a fault.

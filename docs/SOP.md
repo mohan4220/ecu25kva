@@ -270,7 +270,7 @@ edits.
 
 | Situation | Button or command | What goes on the chip |
 | --- | --- | --- |
-| New board, first test | `firmware/stm32/build/app_standalone.hex` over SWD | the application alone |
+| New board, first test | `firmware/stm32/build/app_standalone.hex` over SWD | the hand-written build alone, for the first signs of life; the **Bootloader** button then puts the model build on |
 | Normal first flash | **Bootloader** | bootloader + application |
 | Update after a change | **Flash (ST-LINK)** or **Flash (J-Link)** | `app_model_signed.hex`, the code from these models |
 | Update without a probe | `.venv/Scripts/python.exe firmware/tools/ecu_service.py --link usb:COM5 --secret key.bin flash firmware/stm32/build/app_model.bin --sw-ver 0x00010000 --hw-min 0x0000 --hw-max 0xFFFF` | over USB or CAN, through the bootloader |
@@ -286,9 +286,9 @@ committed unless it ends with **ALL PASS**.
 
 | Command (Git Bash, project folder) | Checks | Time |
 | --- | --- | --- |
-| `./verify.sh` | circuits, schematics, MCU pins, both firmware builds, the models against the C, 19 engine scenarios on both builds, service tool, STM32 build | about 10 min |
+| `./verify.sh` | circuits, schematics, MCU pins, the analog scaling against the prototype schematic, both firmware builds, the models against the C, 19 engine scenarios on both builds, service tool, STM32 build | about 10 min |
 | `./verify.sh --boards` | the above + production and prototype board checks | + about 10 min |
-| `./verify.sh --matlab` | the above + the Simulink closed loop (47 checks, four runs) | + about 7 min |
+| `./verify.sh --matlab` | the above + every model's C generated again and compared with `firmware/gen` (what is flashed), + the Simulink closed loop (47 checks, four runs) | + about 20 min |
 
 Use `--boards` after any schematic or board change, `--matlab` after any
 model change.

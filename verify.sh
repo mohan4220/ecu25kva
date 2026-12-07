@@ -6,8 +6,10 @@
 #                          the service tool, the STM32 build and its checks
 #   ./verify.sh --boards   also the KiCad board checks (production and
 #                          prototype: DRC, parity, routing). Slow.
-#   ./verify.sh --matlab   also rebuild nothing, but simulate model/ecu25kva
-#                          in Simulink (needs MATLAB with Stateflow)
+#   ./verify.sh --matlab   also generate every model's C into a scratch folder
+#                          and compare it with firmware/gen (what is flashed),
+#                          and simulate model/ecu25kva in Simulink (needs
+#                          MATLAB with Stateflow and Embedded Coder)
 #
 # Any step that fails is listed at the end, and the exit code is non-zero.
 # Run it before every commit that touches firmware/, model/ or hw/.
@@ -85,6 +87,7 @@ netlist()    { "$PY" hw/check_netlist.py | tee /dev/stderr | grep -q "schematic 
 proto_sch()  { "$PY" prototype/check_prototype.py | tee /dev/stderr | grep -q "schematic connectivity OK"; }
 schlib()     { "$PY" hw/test_schlib.py; }
 pins()       { "$PY" prototype/stm32_pins.py; }
+scaling()    { "$PY" prototype/check_scaling.py; }
 pcb()        { "$KPY" hw/check_pcb.py | tee /dev/stderr | grep -q "ALL PASS"; }
 proto_pcb()  { (cd prototype && "$PY" -c "
 import test_prototype as T, sys
@@ -96,15 +99,17 @@ for n in names:
 print(len(names) - len(bad), '/', len(names)); sys.exit(1 if bad else 0)"); }
 stm32()      { "$PY" firmware/stm32/build.py --check && "$PY" firmware/stm32/test_image.py; }
 inj_seq()    { $CCMD $CF -I"$FW/stm32" -o "$OUT/t_inj$EXE" "$FW/stm32/test_inj.c" "$FW/stm32/inj_logic.c" && "$OUT/t_inj$EXE"; }
-# The Simulink run. MATLAB started while another session is still closing
+# The MATLAB steps. MATLAB started while another session is still closing
 # exits with a bare "MATLAB error" before any check runs (SOP troubleshooting);
-# only then is it retried once. A check that fails prints "sim_ecu25kva:" and
-# fails at once.
-simulink_once() { (cd model && matlab -batch "addpath(pwd, fullfile(pwd,'lib'), fullfile(pwd,'test')); sim_ecu25kva"); }
-simulink()   { local t; t=$(simulink_once 2>&1); local r=$?; echo "$t"
-               if [ $r -ne 0 ] && ! printf '%s' "$t" | grep -q "sim_ecu25kva:"; then
-                   echo "(MATLAB stopped before any check ran: retrying once in 30 s)"; sleep 30; simulink_once
-               else return $r; fi; }
+# only then is it retried once. A check that fails prints its own name
+# ("gen_code:", "sim_ecu25kva:") and fails at once.
+matlab_once() { (cd model && matlab -batch "addpath(pwd, fullfile(pwd,'lib'), fullfile(pwd,'test')); $1"); }
+matlab_step() { local t; t=$(matlab_once "$1" 2>&1); local r=$?; echo "$t"
+                if [ $r -ne 0 ] && ! printf '%s' "$t" | grep -q "$2"; then
+                    echo "(MATLAB stopped before any check ran: retrying once in 30 s)"; sleep 30; matlab_once "$1"
+                else return $r; fi; }
+gen_check()  { matlab_step "gen_code({}, 'check')" "gen_code:"; }
+simulink()   { matlab_step "sim_ecu25kva" "sim_ecu25kva:"; }
 
 echo "== circuits and schematics"
 step "circuit blocks (run_sim)" circuits
@@ -112,6 +117,7 @@ step "production netlist" netlist
 step "symbol library" schlib
 step "prototype schematic" proto_sch
 step "prototype MCU pins" pins
+step "prototype scaling against firmware" scaling
 echo "== firmware"
 step "unit tests, hand-written build" unit_ref
 step "unit tests, model-generated build" unit_model
@@ -131,6 +137,7 @@ if [ $BOARDS = 1 ]; then
 fi
 if [ $MATLAB = 1 ]; then
     echo "== Simulink"
+    step "generated code is what the models generate" gen_check
     step "ecu25kva closed loop (47 checks)" simulink
 fi
 

@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_railset'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Mon Nov 16 14:13:03 2026
+ * C/C++ source code generated on : Mon Dec  7 12:28:51 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -20,7 +20,6 @@
 #include "ecu_railset.h"
 #include "rtwtypes.h"
 #include "look1_iflf_binlcapw.h"
-#include "ecu_railset_private.h"
 
 /* Model step function */
 void ecu_railset_step(RT_MODEL_ecu_railset_T *const ecu_railset_M, real32_T
@@ -31,7 +30,7 @@ void ecu_railset_step(RT_MODEL_ecu_railset_T *const ecu_railset_M, real32_T
    *  Lookup_n-D: '<Root>/table'
    */
   *ecu_railset_Y_set_bar = look1_iflf_binlcapw(ecu_railset_U_fuel_mg,
-    rtCP_table_bp01Data, rtCP_table_tableData, 9U);
+    ecu_railset_ConstP.table_bp01Data, ecu_railset_ConstP.table_tableData, 9U);
   UNUSED_PARAMETER(ecu_railset_M);
 }
 

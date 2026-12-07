@@ -5,7 +5,8 @@
  *
  * Pins: prototype/stm32_pins.py (checked against ST's pin data); the AF
  * numbers are ST's GPIO modes file, prototype/lib. A test (build.py
- * --check) compares this file with both. */
+ * --check) compares this file with both; prototype/check_scaling.py
+ * compares the analog scaling below with the schematic's parts. */
 #ifndef BOARD_H
 #define BOARD_H
 

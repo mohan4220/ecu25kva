@@ -7,9 +7,9 @@
  *
  * Code generated for Simulink model 'ecu_railset'.
  *
- * Model version                  : 1.1
+ * Model version                  : 1.3
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Mon Nov 16 14:13:03 2026
+ * C/C++ source code generated on : Mon Dec  7 12:28:51 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -21,16 +21,6 @@
 #define ecu_railset_private_h_
 #include "rtwtypes.h"
 #include "ecu_railset_types.h"
-
-extern const real32_T rtCP_pooled_dY1hMhh91seV[10];
-extern const real32_T rtCP_pooled_kQEdICLmZ9SL[10];
-
-#define rtCP_table_tableData           rtCP_pooled_dY1hMhh91seV  /* Computed Parameter: rtCP_table_tableData
-                                                                  * Referenced by: '<Root>/table'
-                                                                  */
-#define rtCP_table_bp01Data            rtCP_pooled_kQEdICLmZ9SL  /* Computed Parameter: rtCP_table_bp01Data
-                                                                  * Referenced by: '<Root>/table'
-                                                                  */
 #endif                                 /* ecu_railset_private_h_ */
 
 /*

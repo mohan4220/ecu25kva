@@ -121,6 +121,8 @@ end
 end
 
 function clean(root, here)
+% ecu25kva_codegen: gen_code's work folder until 7 Dec 2026; each run now
+% makes its own and deletes it
 targets = {fullfile(root, 'firmware', 'stm32', 'build'), fullfile(here, 'slprj'), ...
            fullfile(tempdir, 'ecu25kva_codegen')};
 for i = 1:numel(targets)

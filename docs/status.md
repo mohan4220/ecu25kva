@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 7 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–53).
+here"); every change since September is in `docs/decisions-log.md` (§1–54).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -13,12 +13,13 @@ rather than rewritten, so the history of each finding stays readable.
 |---|---|
 | Circuit blocks simulated (`sim/run_sim.py`) | **28**, all passing |
 | Engine scenarios (`firmware/sim/run_sil.py`) | **19**, passing on the hand-written and the model-generated build |
-| Simulink component models (`model/model_list.m`) | **27**, each proven bit-exact against the C (b2b) |
+| Simulink component models (`model/model_list.m`) | **27**, each proven bit-exact against the C (b2b); the flashed C regenerated and compared on every `verify.sh --matlab` |
+| Analog scaling against the prototype schematic (`check_scaling.py`) | **18** constants, all agreeing |
 | Simulink closed loop (`sim_ecu25kva`) | **47 checks**, four runs (start / load / stop; protection; current reading lost and boost overvoltage; crank signal lost) |
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 525 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 529 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -26,6 +27,15 @@ rather than rewritten, so the history of each finding stays readable.
 the sensors, the protection and the J1939 data are generated from the Simulink
 models, the crank decoder and the Protect decision included; what stays
 hand-written C, and why, is in decisions log §41.
+**Verified for code generation** (7 Dec, §54): the models generated again
+give exactly the C that is flashed, and so do the models rebuilt from their
+scripts; every analog scaling constant matches the prototype schematic.
+Both are now checked automatically: the schematic on every `verify.sh`,
+the regeneration on `--matlab`. Fixed: generating one model on a clean PC
+could break the link (each model now keeps its own constants); **Generate
+code** with a model open and unsaved took the unsaved edits into the C and
+then lost them (it now stops and names the model); and the bring-up
+procedure now flashes the model build, not only the hand-written reference.
 
 **J1939 diagnostics checked against SAE J1939-73** (4 Dec, decisions log
 §47, `refs/j1939-73-notes.md`): requests answered or refused (NACK), DM3

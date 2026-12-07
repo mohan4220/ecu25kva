@@ -99,6 +99,46 @@ the fault memory and event log, the DM1/DM2/DM4 transport and requests,
 UDS, ISO-TP, the bootloader, flash storage, and the chip drivers
 (`firmware/stm32`). They are already tested; a model would add nothing.
 
+## The models and the schematic
+
+The models see volts, amps and switch states. The chip layer turns ADC
+counts into those with the scaling in `firmware/stm32/board.h`; the sensor
+models turn volts into units with the front-end values in
+`firmware/core/sensors.c`. `./verify.sh` checks each row against the
+prototype schematic's parts (`prototype/check_scaling.py`, since 7 Dec
+2026, decisions log §54): a changed resistor without the matching constant
+fails it. The pins and ADC channels are `build.py --check`'s.
+
+| ECU pin | Signal | Prototype front end | Constant | Model |
+|---|---|---|---|---|
+| 33 | Coolant temperature, NTC | R625 2.49k pull-up to 5V_SENSOR_A, R626/R627 100k/160k, R628 1k, C617 22 nF | `NTC_PULLUP` 2490, `NTC_LOAD` 260k (`sensors.c`); `G_RATIO` 16/26 | `ecu_sensors` |
+| 79 | Charge-air temperature, NTC | R629 2.49k to 5V_SENSOR_A, R630/R631 100k/160k, R632 1k | the same | `ecu_sensaux` |
+| 35 | Rail pressure | R607/R608 10k/16k, R609 1k | `G_RATIO` 16/26 | `ecu_sensors` |
+| 37 | EGR position, potentiometer | R635/R636 100k/160k, R637 1k | `G_RATIO` 16/26 | `ecu_sensors` |
+| 80 | Oil pressure | U604 INA592, G = ½, against sensor ground 36 | `G_DIFF` 0.5 | `ecu_sensors` |
+| 41 | Boost pressure | U601 INA592, G = ½, against sensor ground 34 | `G_DIFF` 0.5 | `ecu_sensors` |
+| — | 5 V reference for the ratiometric correction | R207/R208 10k/15k on 5V_MAIN; the sensor supplies U204–U206 (TPS7B4253) track 5V_MAIN | `G_5V_MON` 15/25 | `ecu_sensors`, `ecu_sensaux` |
+| — | Battery (VBAT_PROT) | R308/R309 120k/10k | `G_VBAT` 10/130 | `ecu_diag`, `ecu_mucur`, `ecu_musup`, `ecu_muclose` |
+| — | Injector boost rail | R438 + R439 2 × 499k, R440 24.9k, C421 10 nF | `G_BOOST_MON` 24.9/1022.9 | `ecu_boostg`, `ecu_boostm` |
+| — | Metering valve current | R501 50 mΩ, U501 INA181A1 (gain 20) | `A_PER_V_MU` 1.0 A/V | `ecu_mucur`, `ecu_musup`, `ecu_diag` |
+| — | EGR motor current | R507 20 mΩ, U503 INA181A1 | `A_PER_V_EGR` 2.5 A/V | `ecu_egrg`, `ecu_diag` |
+| — | Injector current, banks A/B | R428 5 mΩ, U406/U407 INA181A1 | `A_PER_V_INJ` 10 A/V | (hand-written injector stage) |
+
+Every threshold a model compares a measurement with is inside what its
+circuit can read (ADC full scale 3.3 V):
+
+| Measurement | Readable up to | Highest threshold in a model |
+|---|---|---|
+| sensor inputs through 10k/16k or 100k/160k | 5.36 V | 4.8 V, range fault high |
+| oil and boost pressure through the INA592 | 6.6 V | 4.8 V |
+| battery | 42.9 V | 15.0 V, battery high |
+| boost rail | 135.6 V | 106 V, the trip |
+| metering valve current | about 3.28 A (the INA181 on 3.3 V) | 3.0 A, `DG_MU_MAX_A` |
+| EGR motor current | about 8.2 A | 5.0 A, the stall |
+
+An open NTC reads 4.95 V through the 2.49k and 260k (range fault high);
+an open pressure sensor or potentiometer reads 0 V (range fault low).
+
 ## Changing something
 
 **Edit the models in Simulink** (any `ecu_*.slx`), save, then press
@@ -110,26 +150,36 @@ UDS, ISO-TP, the bootloader, flash storage, and the chip drivers
 
 Constants come from the firmware's C headers (`ecu_params.m`) when a model
 is built from its script (`mdl_<name>.m`). The scripts lay a model out
-from scratch: running `build_all` **overwrites edits made in Simulink**,
-so use it only to start a model over.
+from scratch: running `build_all` **overwrites edits made in Simulink**.
+On 7 Dec 2026 every model was exactly what its script builds (rebuilt from
+the scripts, all 113 generated files came out identical). Keep it so: an
+edit made in Simulink goes into the model's script too, or the next
+`build_all` of that model, which a calibration change needs, undoes it.
 
 Code generation (`lib/mb.m`): ERT, reusable functions with root I/O as
 arguments, inlined parameters, single precision, ARM Cortex-M, C99,
-utilities in `firmware/gen/shared/`. The generated C is committed, so the
-firmware builds without MATLAB.
+utilities in `firmware/gen/shared/`, each model's constants in its own
+files (`GenerateSharedConstants` off). Every `gen_code` run starts from an
+empty work folder, so the C depends on the models alone; one model can be
+generated on its own on any PC. The generated C is committed, so the
+firmware builds without MATLAB. To study how one model becomes C,
+`study_report('ecu_gov')` opens Embedded Coder's report for it (block to C
+and back, the code's size and stack), generated in a scratch folder.
 
 ## How it is proven
 
-`./verify.sh` runs all of this except the Simulink run; `--matlab` adds it.
+`./verify.sh` runs all of this except the two MATLAB steps; `--matlab`
+adds them.
 
 | Test | What it shows |
 |---|---|
+| `gen_code({}, 'check')` (`--matlab`) | **the flashed code is what the models generate**: every model generated again into a scratch folder, every file the same as `firmware/gen` apart from the date and version stamp lines |
 | `firmware/sim` unit tests, built with `ECU_MODEL` | every firmware unit test passes on the generated code |
 | SIL scenarios, `ECU_LIB=libecu_model` | the 19 engine scenarios pass on it |
-| `test/run_b2b.sh` | each generated model against its hand-written C, on millions of random inputs. The PI loops, injector law, trip decision, all six charts, the sensor conversion, the J1939 bytes, both cascade loops and the speed states agree **exactly**; the two tables within one or two units in the last place |
-| `test/sim_ecu25kva.m` | the whole model, closed loop, two runs: start, load, stop, the sensor chain, the injection, the J1939 frames; then the protection (battery low, coolant level, coolant 100 / 104 °C, Protect, the DSE's shutdown) |
+| `test/run_b2b.sh` | each generated model against its hand-written C, on millions of random inputs. The PI loops, injector law, trip decision, all nine charts, the sensor conversion, the J1939 bytes, both cascade loops, the diagnoses, the metering supervision, the lamps and the crank decoder agree **exactly**; the rail-setpoint and start-of-injection tables within one or two units in the last place (the EGR target table, all zeros until its calibration, exactly) |
+| `test/sim_ecu25kva.m` | the whole model, closed loop, four runs and 47 checks: start, load, stop, the sensor chain, the injection, the J1939 frames; the protection (battery low, coolant level, coolant 100 / 104 °C, Protect, the DSE's shutdown); the metering reading lost and the boost rail at 110 V; the crank signal lost |
 | `firmware/stm32/test_image.py` | the image built from this code is one the bootloader accepts |
-| `test/sweep_models.m`, `test/sweep_sim_diags.m` | a diagnostic sweep, run by hand: every model compiled with strict checks (unconnected ports, overflow, bounds, algebraic loops), and both closed-loop runs with run-time overflow, saturation, bounds and range checking; every warning listed by kind. 24 Nov 2026: all clean |
+| `test/sweep_models.m`, `test/sweep_sim_diags.m` | a diagnostic sweep, run by hand: every model compiled with strict checks (unconnected ports, overflow, bounds, algebraic loops), and both closed-loop runs with run-time overflow, saturation, bounds and range checking; every warning listed by kind. 7 Dec 2026: every model compiles clean; the runs raise only single-precision rounding notices (off on purpose in the project's settings), on simulation-only blocks: three plant gains, the battery and boost-rail profiles |
 
 **Precision notices are off on purpose** (`lib/mb.m`): single precision is the
 design, and a constant such as 0.04 is held as the nearest float, exactly as
