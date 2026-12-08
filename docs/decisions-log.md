@@ -3626,6 +3626,48 @@ Twelve deliberate breakages, all as expected:
 
 ---
 
+## 56. The final check (8 December)
+
+The owner asked for a final check of everything.
+
+**Ran:** `./verify.sh --boards --matlab`, and all 20 steps pass (43 minutes):
+- circuits and schematics: the 28 circuit blocks, the production netlist,
+  the symbol library, the prototype schematic, its MCU pins and its I/O
+  against the firmware (46 checks);
+- firmware: the unit tests on both builds, the bootloader, the models
+  against the hand-written C, and the 19 scenarios on each build, with
+  their libraries; the service tool;
+- the STM32 chip layer: the injector sequencing, and the build, pins and
+  images;
+- the boards: the production board's checks and the prototype's 26 tests;
+- Simulink: the generated code is what the models generate, and the
+  closed loop's 47 checks.
+
+**The repository** is clean, and the same commit as GitHub. Nothing that
+must stay out of it is in it: no `.dat` calibration data, no copy of SAE
+J1939-73 (only our notes), and no keys. The memory index and the two new
+skills (`simulink`, `circuits`) are well-formed.
+
+**Fixed, documents only:**
+- **The handbook's EGR figure** drew BATT+ on OUT1's node, which shorts
+  that output to the battery. The netlist never did; its battery feeds
+  the high sides. Now the battery goes to the driver and the motor alone
+  sits between OUT1 and OUT2. The driver is labelled with the board's
+  part, two AUIRS2184S, not "part TBD".
+- **`docs/firmware.md`** said 16 scenarios and two tables. There are 19
+  scenarios and three tables; the EGR target's agrees exactly.
+- **`README.md`:**
+  - the circuit reference has 28 blocks, not 24;
+  - the firmware build names `app_model_signed.hex`, the flashed image;
+  - editing a model includes its script.
+- **`docs/status.md` §9 ("Resume here")** was two weeks old. It is
+  rewritten for today, with the 23 November handover kept below it.
+
+**Left as they are:** the dated entries, which record their day, and a
+"TBD" in Phase 1's research (U5, the injector part).
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

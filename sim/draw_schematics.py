@@ -394,8 +394,9 @@ def egr_hbridge(d):
     actuator, position feedback on pin 37.
 
     The driver is drawn as one Ic block, the same convention supervisor()
-    uses for its supervisor IC: no H-bridge part is chosen (spec sec.4's
-    outputs table names the function, not a part), so the four internal
+    uses for its supervisor IC: the block models the function, not a part
+    (the board's is two AUIRS2184S half-bridge drivers, metering_egr
+    sheet, chosen after this drawing was first made), so the four internal
     power switches are not drawn as discrete symbols here -- they ARE
     modelled, as four generic switches plus body diodes, in the netlist,
     but drawing four unlabelled switch symbols would suggest a part
@@ -416,16 +417,20 @@ def egr_hbridge(d):
             elm.IcPin(name="IN2", side="left", anchorname="in2"),
             elm.IcPin(name="OUT1", side="right", anchorname="out1"),
             elm.IcPin(name="OUT2", side="right", anchorname="out2"),
-            elm.IcPin(name="GND", side="bottom", anchorname="gnd"),
+            elm.IcPin(name="VBAT", side="bottom", slot="3/7", anchorname="vbat"),
+            elm.IcPin(name="GND", side="bottom", slot="5/7", anchorname="gnd"),
         ],
         size=(4.6, 3.0),
-    ).label("H-bridge\ndriver (part TBD)", "top")
+    ).label("H-bridge driver\n(board: 2 x AUIRS2184S)", "top")
     d += ic
     in1 = ic.absanchors["in1"]
     in2 = ic.absanchors["in2"]
     out1 = ic.absanchors["out1"]
     out2 = ic.absanchors["out2"]
     d += elm.Ground().at(ic.absanchors["gnd"])
+    # the battery feeds the bridge's high sides, as in the netlist (S1, S3)
+    d += elm.Line().down().at(ic.absanchors["vbat"]).length(1.0)
+    d += elm.Dot(open=True).label("BATT +\n13.5 V", "bottom")
 
     # ---- kill-clamp pulldowns on IN1/IN2, drawn once each: the real
     # modelled parts (Rpd=470, kill FET keyed to the supervisor's RESET,
@@ -452,16 +457,11 @@ def egr_hbridge(d):
     d += elm.Line().left().at(kn2.center).length(1.3)
     d += elm.Dot(open=True).label("MCU pin 81\n(EGR LOW)", "left")
 
-    # ---- battery feed and the motor between OUT1/OUT2. Built from
-    # explicit .tox()/.toy() legs rather than a direct point-to-point
-    # line -- a diagonal line straight from out1 to the BATT+ label was
-    # this drawing's first version and read as a stray wire. ----
-    d += elm.Line().right().at(out1).length(1.0)
-    d += (nodeA := elm.Dot())
-    d += elm.Line().up().length(1.8)
-    d += elm.Dot(open=True).label("BATT +\n13.5 V", "top")
-
-    d += elm.Line().right().at(nodeA.center).length(0.8)
+    # ---- the motor between OUT1/OUT2, nothing else on those nodes. Until
+    # 8 Dec 2026 BATT+ was drawn on OUT1's node, which shorts that output
+    # to the battery; the netlist never did (decisions log 56). Built from
+    # explicit .tox()/.toy() legs rather than point-to-point lines. ----
+    d += elm.Line().right().at(out1).length(1.8)
     d += (m := elm.Motor().right())
     d += elm.Line().right().at(m.end).length(0.8)
     d += (nodeB := elm.Dot())

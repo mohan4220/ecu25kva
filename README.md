@@ -49,7 +49,7 @@ Prefer the browser? Three of those are live HTML:
 |---|---|
 | `docs/pdf/` | Every document as PDF — one file each, plus the combined bible |
 | `docs/handbook/index.html` | The handbook: machine, 94-pin interface, the circuits in narrative, how a runaway gets stopped |
-| `docs/handbook/circuits.html` | Circuit reference — 24 blocks, each with schematic, reasoning, simulated result and model limits |
+| `docs/handbook/circuits.html` | Circuit reference — 28 blocks, each with schematic, reasoning, simulated result and model limits |
 | `docs/handbook/sensors.html` | Sensor reference — every sensor, what it measures, how it's read, what the data drives |
 | `docs/superpowers/specs/` | The reconciled specification — the binding source of truth |
 | `refs/` | The OEM wiring diagram, the DSE4522 configuration, machine photographs, and the extracted pinout |
@@ -141,7 +141,9 @@ cd simulator && cargo run --release -p ecusim -- run 'scenarios/sil/*.seq'
 **In Simulink** (`model/`, its README): open `model/ecu25kva.slx`, the
 whole ECU in one model (scheduler, application, engine), with buttons that
 generate the code, build the firmware and flash the board. Edit the
-`ecu_*.slx` component models, then press Generate code and Build firmware.
+`ecu_*.slx` component models (and each one's `mdl_*.m` script), then press
+Generate code and Build firmware; `./verify.sh --matlab` proves the flashed
+code is what the models generate.
 The MATLAB here is an academic licence: learning and testing only, until
 the code is regenerated under a commercial one.
 
@@ -149,7 +151,7 @@ the code is regenerated under a commercial one.
 on the STM32G474, built with the project's zig, nothing to install:
 
 ```bash
-.venv/bin/python firmware/stm32/build.py --check   # build/app_standalone.hex, boot.hex, app.bin ...
+.venv/bin/python firmware/stm32/build.py --check   # build/app_model_signed.hex (flashed: the models' code), boot.hex, app_standalone.hex ...
 .venv/bin/python firmware/stm32/test_image.py      # check the images
 ```
 

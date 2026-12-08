@@ -772,12 +772,15 @@ touches `firmware/`, `model/` or `hw/`.
 (`.venv/Lib/site-packages/ziglang/zig.exe cc`): `python -m ziglang`
 swallows the compiler's error messages.
 
-**The evidence it is the same firmware:** every unit test and all 16
+**The evidence it is the same firmware:** every unit test and all 19
 scenarios pass on both builds; `model/test/run_b2b.sh` runs each
 generated model against its hand-written original on millions of
 random inputs, and they agree exactly, apart from one or two units in
-the last place in the two tables (Simulink orders its interpolation
-arithmetic differently from `table.h`). See `model/README.md`.
+the last place in the rail-setpoint and start-of-injection tables
+(Simulink orders its interpolation arithmetic differently from
+`table.h`). `verify.sh --matlab` also generates every model again and
+compares it with `firmware/gen` (decisions log §54). See
+`model/README.md`.
 
 **For the target:** the generated code is single-precision C99 for an
 ARM Cortex-M. With the whole core it compiles warning-free for the

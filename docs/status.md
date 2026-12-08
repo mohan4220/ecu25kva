@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
-**As of 7 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–55).
+**As of 8 December 2026.** The current state is this section and §9 ("Resume
+here"); every change since September is in `docs/decisions-log.md` (§1–56).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 532 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 533 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1017,6 +1017,82 @@ Everything left changes a value or closes a register entry.
 ---
 
 ## 9. Resume here — next session
+
+**Updated 8 December 2026, after the final check (decisions log §56).**
+`./verify.sh --boards --matlab` passes all 20 steps (8 December, 43
+minutes):
+- circuits 28/28, both netlists, the prototype's pins and its I/O against
+  the firmware;
+- the unit tests and the 19 scenarios on both builds, and b2b;
+- the STM32 images;
+- the production board's checks and the prototype's 26 tests;
+- the generated code against the models, and the 47-check Simulink run.
+
+Before this check's own commit, the repository was clean and the same as
+GitHub.
+
+**Since 23 November** (decisions log §40–56):
+- **The flashed build is generated from the models** (§40–43, §54). There
+  are 27 component models, each bit-exact against its hand-written twin
+  (b2b). `verify.sh --matlab` regenerates them all and compares the C
+  with `firmware/gen`. Generate code refuses models with unsaved edits,
+  and one model can be generated alone on any PC.
+- **The injector stage** (§44, §48, §49):
+  - a boost-assisted hold when the battery cannot hold the coil;
+  - the boost budget follows the rail;
+  - the battery-only hold is watched for over-current.
+- **The DSE and J1939** (§45, §47, §51, §52): the DSE's settings audited;
+  five J1939-73 fixes; our address is 0, since 234 is the DSE's own; the
+  address claim built.
+- **Battery** (§46): 14.5–14.6 V running, from the old ECU's own recording.
+- **Start-up check** (§50): about 40 ms instead of 0.25 s.
+- **The PCB against the code** (§55): every input, output, edge and
+  injector agrees; `prototype/check_io.py` checks 46 of them on every
+  `verify.sh`.
+- **Decision recorded** (§53): a failed coolant or oil sensor while
+  running stays an amber warning (Bosch), to be checked against the old
+  ECU.
+
+**On the bench** (`prototype/docs/bring-up.md`):
+- **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
+  start-up on a scope (§50); read `tick_max_cycles` on the model build
+  (§54).
+- **Step 3:** the address claim `18EEFF00` comes first, then EEC1
+  (§51–52). Check the crank and cam edges (§55).
+- **Step 4:**
+  - with the real actuator, the EGR's direction and the wiper's range
+    (§55);
+  - the boost rail's dip, its refill and `rail_low` (§48);
+  - the injector coil's resistance and hold currents (§38, §44).
+- **With the DSE:** the link and the data it shows (U4).
+- **With the old ECU running:** unplug the coolant sensor and note what
+  it does (§53); then iKonnect against our ECU.
+
+**Still wanted from the engine:**
+- the injector coil's resistance at 20 °C, or peak and hold on a clamp
+  probe;
+- TDC with a timing light;
+- the metering valve's closing current;
+- a J1939 trace with the DSE (U4).
+
+**Needs a person or a decision:**
+- KOEL's own SAE manufacturer code, before production (§52).
+- The C regenerated under a commercial MATLAB licence, before commercial
+  use.
+- The EGR calibration (its target table is all zeros until the
+  emissions work).
+- Group 6, the old ECU's housing measurements, for the production board
+  (deferred: the prototype comes first).
+- The emissions certificate re-check (deferred).
+
+**Desk work that needs neither:**
+- UDS "read faults", "clear faults" and "software number" for KOEL's
+  tester on 87/86 (§53).
+- Optional (§54, §55):
+  - a DTC for a 5 V sensor-supply fault, and one for a dead pin-06 feed;
+  - `-ffp-contract=off` on the STM32 build.
+
+### The 23 November handover, kept as it was
 
 Updated 23 November 2026, after the owner's part numbers and drawing crops (decisions log §24–39). `./verify.sh --boards --matlab` passes every stage:
 - the circuit simulations, the production netlist, the symbol library, the prototype schematic and its MCU pins
