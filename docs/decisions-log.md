@@ -3668,6 +3668,98 @@ skills (`simulink`, `circuits`) are well-formed.
 
 ---
 
+## 57. KOEL's tester can read and clear our faults (8 December)
+
+The gap found in the old ECU's UDS traces (`refs/field-evidence-2026-12-02.md`
+§4): KOEL's service tester reads the fault memory with `19 02 AF`, clears
+it with `14 FF FF FF` and reads the software identification `F181`. Our
+ECU refused all three, so a technician could neither read nor clear its
+faults. It now answers each as the old ECU does, on the same link: pins
+87/86 at 1000 kbit/s, `0x7E0` / `0x7E8`.
+
+**Read (`19 02 <mask>`):** `59 02 AF`, then each stored fault the mask
+matches, as 3 bytes of DTC and a status byte. Any session, engine running
+too, as Bosch's. Only sub-function `02` is served; others are refused
+with `7F 19 12`.
+- **The DTC.** Bosch's full table is not known; the DSM sheet gives J1939
+  codes only. So:
+  - **the four codes the old ECU was seen to send keep Bosch's bytes,
+    failure-type byte included:**
+    - P0562-04, battery low (168/18);
+    - P2265-05, water in fuel (97/31);
+    - P0487-05, EGR open load (2791/5);
+    - P0406-00, EGR position high (27/3).
+  - **The other 31 take SAE J2012 codes by their titles**, checked against
+    published code lists, with the J1939 FMI as the third byte: P0118-03
+    is 110/3 in DM1.
+  - The coolant warning and stop share P0217, told apart by that byte, and
+    so do the overspeed warning and trip (P0219).
+  - The metering valve uses P0001/P0004 (fuel volume regulator).
+  - The 100 V boost rail uses P2147/P2148 (injector group A supply
+    voltage).
+  - Underspeed uses P0506 (rpm lower than expected), the weakest fit, and
+    P0490's title varies by maker.
+  - A fault not in the table reads P1FFF with its FMI, never hidden.
+  - The table is `core/dtc_code.c`.
+- **The status** comes from the fault memory's own bits:
+  - failing now (`01`);
+  - failed this ignition cycle (`02`);
+  - pending: this cycle, or carried from the last (`04`);
+  - confirmed and failed since the last clear, being stored (`08`, `20`);
+  - its lamp (`80`), which every active fault lights.
+
+  The two "not completed" bits are not kept, so the availability mask is
+  `AF`, not Bosch's `FF`. It is the same mask the tester asks with.
+
+**Clear (`14 FF FF FF`):** `54`. It clears as DM3 does: the stored faults
+go, those still failing stay, as they would be found again at once, and
+the clear is logged as a new event, `EV_UDS_CLEAR`. The two clears now
+share one function.
+- Bosch answers "pending" while its EEPROM is written (about 0.3 s).
+  Ours answers at once, and the memory reaches flash within its 10 s rate
+  limit. A power cut in those 10 s brings the cleared faults back.
+- The rate limit stays: without it, a tester stuck in a loop could write
+  the sector ten times a second.
+- Clearing one DTC or a group other than all is refused (`7F 14 31`), as
+  KOEL's tester never asks for it.
+
+**Identification (`22 F181`):** 32 ASCII bytes, zero-padded as Bosch's.
+It reads `ECU25KVA V1.00 MODEL` for the build generated from the models,
+and `REF` for the hand-written one, so a tester shows which build is
+flashed. Bosch's live-data identifiers (`0074`, `10xx`) are still not
+served, their meanings being inferred; nor is `F190`.
+
+**Our tool too:** `ecu_service.py faults` reads the memory the same way,
+with the status decoded. `clear-faults` clears it, and `info` now starts
+with the identification. That allows a bench check before KOEL's tester
+is there (bring-up step 3).
+
+**Tests first:**
+- Seven unit tests, on both builds:
+  - the whole table;
+  - an empty memory;
+  - the status through a fault's life, failing, healed, the next cycle
+    and carried;
+  - the refusals;
+  - the tester's own frame, byte for byte;
+  - the clear, with its log, its save and its refusals;
+  - F181.
+- Two tool tests.
+- They failed first: 56 checks before the code.
+- Sixteen deliberate breakages, each caught, including:
+  - Bosch's byte lost;
+  - the FMI byte gone;
+  - an unmapped fault hidden;
+  - the lamp, pending, this-cycle and mask bits;
+  - any sub-function or group accepted;
+  - the clear unlogged, unsaved, or taking the failing faults;
+  - F181's padding and build tag.
+
+  "Unsaved" was missed the first time: an earlier save was still pending
+  under the rate limit, so the test now waits for quiet before the clear.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

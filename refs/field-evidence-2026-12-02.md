@@ -104,6 +104,15 @@ requested) and no engine hours.
    the DSE sends) stay open until a trace from the DSE's CAN (pins 55/77,
    250 kbit/s, 29-bit frames) or the code sheet arrives.
 
+**Closed, 8 December 2026 (decisions log §57):** gaps 1 and 2.
+- Our ECU answers `19 02 <mask>` as the old one does: `59 02 AF`, then
+  each fault's 3 bytes and status. It answers `14 FF FF FF` with `54`, and
+  `22 F181` with its own software identification.
+- The four codes seen here keep Bosch's bytes: P0562-04, P2265-05,
+  P0487-05 and P0406-00.
+- The measurement identifiers of point 3 are still not served, and `F190`
+  is not served either.
+
 ---
 
 ## 5. Second trace: the same ECU, engine running (19-11-2025 12:52:11)

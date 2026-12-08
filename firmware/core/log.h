@@ -7,7 +7,8 @@
 
 enum { EV_POWER_ON = 1, EV_IGN_ON, EV_IGN_OFF, EV_CRANK, EV_RUN, EV_SHUTDOWN,
        EV_DTC_SET, EV_DTC_CLEAR, EV_DM3_CLEAR, EV_NVM_RESET, EV_EOL_UNLOCK,
-       EV_J1939_LOST };   /* our J1939 address went to a higher-priority NAME (arg: its low 16 bits) */
+       EV_J1939_LOST,     /* our J1939 address went to a higher-priority NAME (arg: its low 16 bits) */
+       EV_UDS_CLEAR };    /* UDS 0x14, the service tester cleared the fault memory (arg: entries) */
 
 void log_event(nvm_image *m, uint32_t t_s, uint8_t code, uint16_t arg, uint16_t rpm);
 const nvm_event *log_event_at(const nvm_image *m, int back);   /* 0 = newest */

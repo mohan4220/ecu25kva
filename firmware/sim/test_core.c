@@ -19,6 +19,7 @@
 #include "mode.h"
 #include "actuate.h"
 #include "diag.h"
+#include "dtc_code.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { fails++; \
@@ -887,6 +888,123 @@ static void test_can2_lost_fc(void)                   /* final review I2 */
     ecu_can2_rx(&io, &tp);                                      /* the tester starts again */
     ticks(&io, 2, 1);
     CHECK(io.can2_n >= 1 && io.can2[0].data[0] == 0x02 && io.can2[0].data[1] == 0x7E);
+}
+
+/* ---- the fault memory for KOEL's tester: UDS 0x19 / 0x14 / F181, as the
+ * old Bosch ECU answers them (refs/field-evidence-2026-12-02.md;
+ * decisions log 57) ---- */
+static void test_dtc_code_table(void)
+{
+    /* the four codes the old ECU was seen to send keep Bosch's bytes */
+    CHECK(dtc_code(168, 18) == 0x056204u);          /* P0562, battery low */
+    CHECK(dtc_code(97, 31) == 0x226505u);           /* P2265, water in fuel */
+    CHECK(dtc_code(2791, 5) == 0x048705u);          /* P0487, EGR open load */
+    CHECK(dtc_code(27, 3) == 0x040600u);            /* P0406, EGR position high */
+    /* the rest: SAE J2012 codes, the J1939 FMI as the failure-type byte */
+    static const struct { uint32_t spn; uint8_t fmi; uint32_t code; } t[] = {
+        { 110, 3, 0x011803 }, { 110, 4, 0x011704 }, { 110, 16, 0x021710 }, { 110, 0, 0x021700 },
+        { 100, 3, 0x052303 }, { 100, 4, 0x052204 }, { 100, 2, 0x052102 },
+        { 157, 3, 0x019303 }, { 157, 4, 0x019204 }, { 157, 7, 0x008907 },
+        { 102, 3, 0x023803 }, { 102, 4, 0x023704 }, { 27, 4, 0x040504 },
+        { 105, 3, 0x011303 }, { 105, 4, 0x011204 },
+        { 190, 0, 0x021900 }, { 190, 16, 0x021910 }, { 190, 8, 0x033508 }, { 190, 18, 0x050612 },
+        { 636, 2, 0x033602 }, { 168, 16, 0x056310 }, { 111, 18, 0x256012 },
+        { 1347, 5, 0x000105 }, { 1347, 6, 0x000406 },
+        { 2791, 0, 0x040400 }, { 2791, 7, 0x040407 }, { 2791, 6, 0x049006 },
+        { 520192, 0, 0x214800 }, { 520192, 16, 0x214810 }, { 520192, 18, 0x214712 },
+        { 628, 13, 0x06020D },
+    };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++)
+        CHECK(dtc_code(t[i].spn, t[i].fmi) == t[i].code);
+    CHECK(dtc_code(9999, 1) == 0x1FFF01u);          /* unmapped: P1FFF, never hidden */
+}
+
+static void test_uds_read_dtcs_empty(void)
+{
+    ecu_io io;
+    ecu_up(&io);
+    ticks(&io, 10, 1);
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 3 && rsp[0] == 0x59 && rsp[1] == 0x02 && rsp[2] == 0xAF);
+}
+
+static void test_uds_read_dtcs_status(void)
+{
+    ecu_io io;
+    ecu_up(&io);
+    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3 failing */
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[0] == 0x59 && rsp[2] == 0xAF);
+    CHECK(rsp[3] == 0x01 && rsp[4] == 0x18 && rsp[5] == 0x03);   /* P0118, FMI 3 */
+    CHECK(rsp[6] == 0xAF);      /* now, this cycle, pending, confirmed, since the clear, lamp */
+    io.v_clt = 2.5f; ticks(&io, 150, 1);                 /* healed, the same ignition cycle */
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[6] == 0x2E);
+    CHECK(UDS(&io, 0x19, 0x02, 0x01) == 3);              /* "failing now" only: none */
+    io.ignition = 0; ticks(&io, IGN_OFF_MS + 100, 1);    /* the cycle ends, never ran */
+    io.ignition = 1; ticks(&io, 10, 1);
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[6] == 0x28);   /* stored, nothing recent */
+    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* failing again ... */
+    io.ignition = 0; ticks(&io, IGN_OFF_MS + 100, 1);    /* ... when the cycle ends */
+    io.ignition = 1; ticks(&io, 10, 1);                  /* not yet seen again */
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[6] == 0x2C);   /* carried: pending */
+}
+
+static void test_uds_read_dtcs_nrc(void)
+{
+    ecu_io io;
+    ecu_up(&io);
+    CHECK(nrc(UDS(&io, 0x19), 0x19, 0x13));
+    CHECK(nrc(UDS(&io, 0x19, 0x01, 0xAF), 0x19, 0x12));  /* only 02, the tester's */
+    CHECK(nrc(UDS(&io, 0x19, 0x02), 0x19, 0x13));
+}
+
+static void test_uds_read_dtcs_on_can(void)           /* the tester's own frame */
+{
+    ecu_io io;
+    ecu_up(&io);
+    io.v_egr = 4.95f; ticks(&io, 150, 1);                /* 27/3: Bosch's P0406 */
+    io.can2_n = 0;
+    ecu_can f = { 0x7E0, 8, { 0x03, 0x19, 0x02, 0xAF, 0x00, 0x00, 0x00, 0x00 } };
+    ecu_can2_rx(&io, &f);
+    CHECK(io.can2_n == 1 && io.can2[0].id == 0x7E8);
+    const uint8_t want[8] = { 0x07, 0x59, 0x02, 0xAF, 0x04, 0x06, 0x00, 0xAF };
+    CHECK(memcmp(io.can2[0].data, want, 8) == 0);
+}
+
+static void test_uds_clear_dtcs(void)
+{
+    ecu_io io;
+    ecu_up(&io);
+    io.v_clt = 4.95f; ticks(&io, 150, 1);
+    io.v_clt = 2.5f; ticks(&io, 150, 1);                 /* 110/3: stored, healed */
+    io.v_egr = 4.95f; ticks(&io, 150, 1);                /* 27/3: still failing */
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 11);
+    ticks(&io, SAVE_GAP_S * 1000 + 1000, 1);             /* the faults' own saves done */
+    int saved = seals;
+    ticks(&io, SAVE_GAP_S * 1000 + 1000, 1);
+    CHECK(seals == saved);                               /* nothing else waiting to save */
+    CHECK(UDS(&io, 0x14, 0xFF, 0xFF, 0xFF) == 1 && rsp[0] == 0x54);
+    CHECK(log_event_at(ecu_nvm_live(), 0) && log_event_at(ecu_nvm_live(), 0)->code == EV_UDS_CLEAR);
+    ticks(&io, SAVE_GAP_S * 1000 + 1000, 1);
+    CHECK(seals > saved);              /* on flash within the fault memory's rate limit */
+    CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[3] == 0x04 && rsp[4] == 0x06);   /* the one failing */
+    CHECK(nrc(UDS(&io, 0x14, 0xFF, 0xFF), 0x14, 0x13));
+    CHECK(nrc(UDS(&io, 0x14, 0x01, 0x18, 0x03), 0x14, 0x31));   /* one DTC: all or nothing */
+}
+
+static void test_uds_software_id(void)
+{
+    ecu_io io;
+    ecu_up(&io);
+    CHECK(UDS(&io, 0x22, 0xF1, 0x81) == 35 && rsp[0] == 0x62 && rsp[1] == 0xF1 && rsp[2] == 0x81);
+#ifdef ECU_MODEL
+    const char *want = "ECU25KVA V1.00 MODEL";      /* the build generated from the models */
+#else
+    const char *want = "ECU25KVA V1.00 REF";        /* the hand-written reference build */
+#endif
+    CHECK(memcmp(rsp + 3, want, strlen(want)) == 0);
+    int zeros = 1;
+    for (size_t i = 3 + strlen(want); i < 35; i++)
+        zeros &= rsp[i] == 0;
+    CHECK(zeros);                                   /* zero-padded to 32, as Bosch's */
 }
 
 static void test_stopped_after_long_rest(void)         /* final review I3 */
@@ -3006,6 +3124,13 @@ int main(void)
     test_can2_read();
     test_reset_refused_running();
     test_can2_lost_fc();
+    test_dtc_code_table();
+    test_uds_read_dtcs_empty();
+    test_uds_read_dtcs_status();
+    test_uds_read_dtcs_nrc();
+    test_uds_read_dtcs_on_can();
+    test_uds_clear_dtcs();
+    test_uds_software_id();
     test_stopped_after_long_rest();
     test_eol_partial_keeps_628();
     test_usb_served_in_tick();

@@ -18,6 +18,7 @@
 #include "mode.h"
 #include "actuate.h"
 #include "diag.h"
+#include "dtc_code.h"
 
 #define SPN_PROGRAM 628u             /* program memory */
 #define FMI_CALIBRATION 13u          /* out of calibration: no end-of-line record */
@@ -546,6 +547,16 @@ static void ack(ecu_io *io, uint8_t control, uint8_t to, uint32_t pgn)
         io->can_drops++;
 }
 
+/* Clear the stored faults, J1939's DM3 or UDS 0x14: those no longer
+ * active go; a fault still failing stays, as it would be found again at
+ * once. Logged and saved. */
+static void clear_stored(ecu_io *io, uint8_t ev)
+{
+    event(io, ev, (uint16_t)log_dm3_clear(&img));
+    carried = log_dtc_carried(&img) > 0;
+    save_req = 1;
+}
+
 /* A request (PGN 59904) to us or to all, answered at the next tick
  * (J1939-73 5.2.3): with the data; one addressed to us for a PG we do not
  * have, with a NACK; a DM3 clear asked of us, with an ACK (5.7.3). A
@@ -601,9 +612,7 @@ void ecu_can_rx(ecu_io *io, const ecu_can *f)
     case PGN_EFLP1: pend_pg |= PG_EFLP1; break;
     case PGN_IC1: pend_pg |= PG_IC1; break;
     case PGN_DM3:
-        event(io, EV_DM3_CLEAR, (uint16_t)log_dm3_clear(&img));
-        carried = log_dtc_carried(&img) > 0;
-        save_req = 1;
+        clear_stored(io, EV_DM3_CLEAR);
         if (to_us)
             ack(io, ACK_POSITIVE, from, pgn);
         break;
@@ -636,10 +645,35 @@ static uint16_t eol_changed(ecu_io *io, uint16_t n)
     return n;
 }
 
+/* F181, the software identification, as Bosch's: ASCII in 32 bytes,
+ * zero-padded. "ECU25KVA V1.00 MODEL" for the build generated from the
+ * models, "... REF" for the hand-written reference. */
+#ifdef ECU_MODEL
+#define SW_BUILD "MODEL"
+#else
+#define SW_BUILD "REF"
+#endif
+static uint16_t sw_name(uint8_t *d)
+{
+    static const char head[] = "ECU25KVA V", tail[] = " " SW_BUILD;
+    uint8_t major = ECU_SW_VERSION >> 8, minor = ECU_SW_VERSION & 0xFFu, n = sizeof head - 1;
+    memset(d, 0, 32);
+    memcpy(d, head, n);
+    if (major >= 10)
+        d[n++] = (uint8_t)('0' + major / 10 % 10);
+    d[n++] = (uint8_t)('0' + major % 10);
+    d[n++] = '.';
+    d[n++] = (uint8_t)('0' + minor / 10 % 10);
+    d[n++] = (uint8_t)('0' + minor % 10);
+    memcpy(d + n, tail, sizeof tail - 1);
+    return 32;
+}
+
 static uint16_t read_id(ecu_io *io, uint16_t id, uint8_t *r)
 {
     uint8_t *d = r + 3;
     switch (id) {
+    case 0xF181: return sw_name(d);
     case 0xF18C: memcpy(d, eol.serial, 16); return 16;
     case 0xF191: put16(d, eol.hw_rev); return 2;
     case 0xF18B: put16(d, eol.build_date >> 16); put16(d + 2, eol.build_date); return 4;
@@ -709,11 +743,68 @@ static uint16_t write_id(ecu_io *io, const uint8_t *q, uint16_t n, uint8_t *r)
     return eol_changed(io, 3);
 }
 
+/* A stored fault's UDS status (ISO 14229-1 D.2) from the fault memory's
+ * bits: 0x01 failing now; 0x02 failed this ignition cycle; 0x04 pending,
+ * failed this cycle or carried from the last; 0x08 confirmed and 0x20
+ * failed since the last clear, being stored; 0x80 its lamp, which every
+ * active fault lights. The "not completed" bits, 0x10 and 0x40, are not
+ * kept, so they are left out of the availability mask. */
+#define UDS_STATUS_KEPT 0xAFu
+static uint8_t uds_status(uint8_t st)
+{
+    uint8_t s = 0x08 | 0x20;
+    if (st & DTC_ACTIVE)
+        s |= 0x01 | 0x80;
+    if (st & DTC_SET_LOGGED)
+        s |= 0x02;
+    if (st & (DTC_SET_LOGGED | DTC_CARRIED))
+        s |= 0x04;
+    return s;
+}
+
+/* UDS 0x19 02: the stored faults whose status matches the mask. KOEL's
+ * tester asks with mask 0xAF (refs/field-evidence-2026-12-02.md). */
+static uint16_t read_dtcs(uint8_t mask, uint8_t *r)
+{
+    uint16_t m = 3;
+    r[0] = 0x59;
+    r[1] = 0x02;
+    r[2] = UDS_STATUS_KEPT;
+    for (int i = 0; i < NVM_DTCS; i++) {
+        const nvm_dtc *d = &img.dtc[i];
+        uint8_t st = uds_status(d->status);
+        if (!(d->status & DTC_USED) || !(st & mask))
+            continue;
+        uint32_t c = dtc_code(d->spn, d->fmi);
+        r[m++] = (uint8_t)(c >> 16);
+        r[m++] = (uint8_t)(c >> 8);
+        r[m++] = (uint8_t)c;
+        r[m++] = st;
+    }
+    return m;
+}
+
 static uint16_t app_extra(svc_t *s, const uint8_t *q, uint16_t n, uint8_t *r)
 {
     ecu_io *io = s->ctx;
     uint8_t why;
     switch (q[0]) {
+    case 0x19:                          /* any session, engine running too, as Bosch's */
+        if (n < 2)
+            return svc_nrc(r, 0x19, NRC_LENGTH);
+        if (q[1] != 0x02)
+            return svc_nrc(r, 0x19, NRC_SUBFUNC);
+        if (n != 3)
+            return svc_nrc(r, 0x19, NRC_LENGTH);
+        return read_dtcs(q[2], r);
+    case 0x14:                          /* all groups only, as KOEL's tester asks */
+        if (n != 4)
+            return svc_nrc(r, 0x14, NRC_LENGTH);
+        if (q[1] != 0xFF || q[2] != 0xFF || q[3] != 0xFF)
+            return svc_nrc(r, 0x14, NRC_RANGE);
+        clear_stored(io, EV_UDS_CLEAR);
+        r[0] = 0x54;
+        return 1;
     case 0x22: {                        /* readable in any session, engine running too */
         if (n != 3)
             return svc_nrc(r, 0x22, NRC_LENGTH);

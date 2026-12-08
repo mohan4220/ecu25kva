@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 8 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–56).
+here"); every change since September is in `docs/decisions-log.md` (§1–57).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 534 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 536 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1052,13 +1052,17 @@ GitHub.
 - **Decision recorded** (§53): a failed coolant or oil sensor while
   running stays an amber warning (Bosch), to be checked against the old
   ECU.
+- **KOEL's tester** (§57): it can read and clear our faults (UDS 0x19,
+  0x14) and read the software identification (F181), as the old ECU
+  answers them. Our tool does the same (`faults`, `clear-faults`).
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
   start-up on a scope (§50); read `tick_max_cycles` on the model build
   (§54).
 - **Step 3:** the address claim `18EEFF00` comes first, then EEC1
-  (§51–52). Check the crank and cam edges (§55).
+  (§51–52). Check the crank and cam edges (§55). KOEL's tester reads and
+  clears our faults and shows F181 (§57).
 - **Step 4:**
   - with the real actuator, the EGR's direction and the wiper's range
     (§55);
@@ -1086,8 +1090,8 @@ GitHub.
 - The emissions certificate re-check (deferred).
 
 **Desk work that needs neither:**
-- UDS "read faults", "clear faults" and "software number" for KOEL's
-  tester on 87/86 (§53).
+- ~~UDS "read faults", "clear faults" and "software number" for KOEL's
+  tester on 87/86~~: done (§57); bring-up step 3 checks it with the tester.
 - Optional (§54, §55):
   - a DTC for a 5 V sensor-supply fault, and one for a dead pin-06 feed;
   - `-ffp-contract=off` on the STM32 build.

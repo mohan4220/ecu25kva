@@ -94,6 +94,12 @@ Before step 3, flash `boot.hex` and **`app_model_signed.hex`** together (the **B
 
 1. **CAN:** connect a USB-CAN adapter to J1008: **250 kbit/s on J1008-1/2** (pins 55/77, J1939) and **1000 kbit/s on J1008-4/5** (pins 87/86, the service link; Bosch's rates). Each bus is split-terminated on the board; terminate the adapter end too. Send and receive a frame on each bus.
    - **With the firmware running, at power-up on 55/77:** the first frame is our address claim, `18EEFF00` (decisions log §52), then EEC1 (`0CF00400`) every 20 ms. Everything we send ends in `00`: our address is 0, Engine #1 (§51).
+   - **KOEL's tester on 87/86** (decisions log §57). First check with our tool: `ecu_service.py --link can:... faults`, then `clear-faults`, then `info` (its first line is the identity, `ECU25KVA V1.00 MODEL`). Then KOEL's own tester must:
+     - read the faults: on a board that has not had its end-of-line record, P0602-0D;
+     - clear them, and find them gone;
+     - show the software identification (F181).
+
+     A sensor pulled out of J1005 must show up as its code, e.g. the coolant input open as P0118-03.
 2. **Sensors:** put a 10 kΩ potentiometer between each excitation and its SGND on J1005, with the wiper on the matching input. Sweep each one and read the ADC.
    - **The divided channels read about 0–3.07 V for 0–5 V in.** `sensor_ratiometric.cir` checks 5.0 V at the pad giving 3.072 V.
 3. **Battery monitor:** `VBAT_MON` (PB12) should read **1.04 V at 13.5 V** (120 k / 10 k).

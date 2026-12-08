@@ -51,6 +51,37 @@ def test_eol():
     assert rc == 0, out
 
 
+def test_faults():
+    """Read and clear the fault memory as KOEL's tester does (UDS 0x19 02 AF, 0x14)."""
+    u = Unit()
+    assert eol_write(u)[0] == 0
+    rc, out = run(u, "faults")                  # it first ran without its end-of-line record
+    assert rc == 0 and "P0602-0D" in out and "failing now" not in out, out
+    rc, out = run(u, "clear-faults")
+    assert rc == 0 and "cleared" in out, out
+    rc, out = run(u, "faults")
+    assert rc == 0 and "no faults" in out, out
+    u.app.io.v_clt = 4.95                       # the coolant sensor open: 110/3
+    u.run(200)
+    rc, out = run(u, "faults")
+    assert rc == 0 and "P0118-03" in out and "failing now" in out and "lamp" in out, out
+    u.app.io.v_clt = 2.5                        # healed: stored, no longer failing
+    u.run(200)
+    rc, out = run(u, "faults")
+    assert rc == 0 and "P0118-03" in out and "failing now" not in out, out
+    rc, out = run(u, "clear-faults")
+    assert rc == 0 and "cleared" in out, out
+    rc, out = run(u, "faults")
+    assert rc == 0 and "no faults" in out, out
+
+
+def test_info_names_the_software():
+    u = Unit()
+    assert eol_write(u)[0] == 0
+    rc, out = run(u, "info")
+    assert rc == 0 and "ECU25KVA V1.00" in out, out
+
+
 def test_flash():
     u = Unit()
     assert eol_write(u)[0] == 0

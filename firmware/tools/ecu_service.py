@@ -225,7 +225,29 @@ def service_session(c):
     c.unlock()
 
 
+STATUS_BITS = ((0x01, "failing now"), (0x02, "failed this cycle"), (0x04, "pending"),
+               (0x08, "confirmed"), (0x20, "since the last clear"), (0x80, "lamp"))
+
+
+def dtc_text(b):
+    """3 bytes -> 'P0118-03': the SAE J2012 code, then the failure-type byte"""
+    return f"{'PCBU'[b[0] >> 6]}{(b[0] >> 4) & 3}{b[0] & 0xF:X}{b[1]:02X}-{b[2]:02X}"
+
+
+def show_faults(c):
+    """The fault memory as KOEL's tester reads it: UDS 0x19 02, mask 0xAF."""
+    r = c.uds(0x19, 0x02, 0xAF)
+    rows = [r[i:i + 4] for i in range(3, len(r) - 3, 4)]
+    if not rows:
+        print("no faults")
+    for d in rows:
+        bits = ", ".join(name for bit, name in STATUS_BITS if d[3] & bit)
+        print(f"{dtc_text(d)}  status 0x{d[3]:02X}: {bits}")
+
+
 def show_record(c, full):
+    ident = c.read(0xF181).rstrip(b"\0").decode(errors="replace")
+    print(f"identity     {ident}")
     serial = c.read(0xF18C).rstrip(b"\0").decode(errors="replace")
     print(f"serial       {serial}")
     print(f"hardware rev 0x{struct.unpack('>H', c.read(0xF191))[0]:04X}")
@@ -299,6 +321,8 @@ def main(argv=None, link=None):
     p.add_argument("--secret", required=True, help="file holding the 16-byte SEC_SECRET")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("info")
+    sub.add_parser("faults")
+    sub.add_parser("clear-faults")
     sub.add_parser("eol-read")
     w = sub.add_parser("eol-write")
     w.add_argument("--serial")
@@ -323,6 +347,11 @@ def main(argv=None, link=None):
     try:
         if a.cmd in ("info", "eol-read"):
             show_record(c, a.cmd == "eol-read")
+        elif a.cmd == "faults":
+            show_faults(c)
+        elif a.cmd == "clear-faults":
+            c.uds(0x14, 0xFF, 0xFF, 0xFF)
+            print("fault memory cleared (faults still failing stay)")
         elif a.cmd == "eol-write":
             eol_write(c, a)
         elif a.cmd in ("eol-lock", "eol-unlock"):

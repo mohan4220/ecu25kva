@@ -69,6 +69,7 @@ nothing inside the core changes.
 | `core/link.c` | USB framing for the service link: sync byte, length, CRC-16 |
 | `core/service.c` | The UDS core both sides share: sessions, seed-key, tester present, reset |
 | `core/eol.c` | The end-of-line record: defaults, checksum, trim limits, picking a copy |
+| `core/dtc_code.c` | Each fault's UDS DTC, a J2012 code, for KOEL's tester (§57) |
 | `boot/boot.c` | The bootloader: run the application or stay, erase, download, check |
 | `tools/ecu_service.py` | The laptop service tool (§16) |
 | `sim/test_core.c` | 101 unit tests of the C code |
@@ -648,7 +649,9 @@ prototype for quick iterations, **CAN channel 2** in production (ECU pins
 | `0x27` security | seed `01`, key `02`; not in the default session | same |
 | `0x3E` tester present | keeps a session alive (`3E 80`: no reply) | same |
 | `0x11` reset | `01`, engine stopped only | `01`: runs the image if it is good |
-| `0x22` read | `F18C` serial, `F191` hardware revision, `F18B` build date, `F195` software version, `F180` boot version, `0100` trims, `0101` station, passed, locked | `F180`, `F195` (from the image header), `FD00` the application area |
+| `0x22` read | `F181` software identification (32 ASCII bytes, zero-padded: `ECU25KVA V1.00 MODEL`, or `REF` for the hand-written build), `F18C` serial, `F191` hardware revision, `F18B` build date, `F195` software version, `F180` boot version, `0100` trims, `0101` station, passed, locked | `F180`, `F195` (from the image header), `FD00` the application area |
+| `0x19` read faults | `02` by status mask, as KOEL's tester asks (`19 02 AF`); any session, engine running too | — |
+| `0x14` clear faults | `FF FF FF`, all groups; any session. Faults still failing stay | — |
 | `0x2E` write | the record's IDs: extended, unlocked, engine stopped, record not locked | — |
 | `0x31` routine | `F000` lock the record, `F001` unlock it (logged) | `FF00` erase (address, length), `FF01` check (CRC, version, hardware range) |
 | `0x34` / `0x36` / `0x37` | — | download, 1024-byte blocks, exit |
@@ -656,7 +659,30 @@ prototype for quick iterations, **CAN channel 2** in production (ECU pins
 **Refusals** are `7F, service, reason`: `22` conditions (the engine
 turning, or the record locked), `33` security, `35` wrong key, `36` too
 many wrong keys, `31` out of range, `24` wrong sequence, `13` wrong
-length, `72` programming failure, `7F` wrong session.
+length, `12` sub-function not supported, `72` programming failure, `7F`
+wrong session.
+
+**The fault memory for KOEL's tester** (decisions log §57), as the old
+Bosch ECU answers it in `refs/field-evidence-2026-12-02.md`:
+- **`19 02 <mask>`** answers `59 02 AF`, then 3 bytes of DTC and a
+  status byte for each stored fault the mask matches.
+  - The DTC is a J2012 code (`core/dtc_code.c`). The four codes seen from
+    the old ECU keep Bosch's bytes: P0562-04 battery low, P2265-05 water
+    in fuel, P0487-05 EGR open load, P0406-00 EGR position high. The rest
+    carry the J1939 FMI as the third byte, so P0118-03 is 110/3 in DM1.
+    A fault not in the table reads P1FFF and its FMI.
+  - The status (ISO 14229-1): `01` failing now, `02` failed this ignition
+    cycle, `04` pending (this cycle, or carried from the last), `08`
+    confirmed and `20` failed since the last clear (it is stored), `80`
+    its lamp. `AF` is what is kept: the two "not completed" bits are
+    not.
+- **`14 FF FF FF`** clears the stored faults as DM3 does: those still
+  failing stay, and the clear is logged. Bosch answers "pending" while
+  its EEPROM is written (about 0.3 s); ours answers at once, and the
+  fault memory reaches flash within its 10 s rate limit (`SAVE_GAP_S`),
+  which keeps a tester stuck in a loop from wearing the flash out.
+- Bosch's live-data identifiers (`0074`, `10xx`) are not served: their
+  meanings are only inferred.
 
 **Rules:**
 - **Engine stopped** means OFF, WAIT or SHUTDOWN and no crank tooth for
@@ -707,6 +733,8 @@ no silent unit. Once locked
 T=firmware/tools/ecu_service.py; K=--secret key.bin      # key.bin: the 16 bytes of SEC_SECRET
 .venv/bin/python $T --link usb:/dev/tty.usbmodem1 $K info
 .venv/bin/python $T --link can:socketcan:can0 $K eol-read
+.venv/bin/python $T --link can:socketcan:can0 $K faults                 # as KOEL's tester reads them
+.venv/bin/python $T --link can:socketcan:can0 $K clear-faults
 .venv/bin/python $T --link usb:/dev/tty.usbmodem1 $K eol-write --serial SN0042 \
     --hw-rev 0x0100 --date 20261020 --trims trims.json --station 3 --passed
 .venv/bin/python $T --link usb:/dev/tty.usbmodem1 $K eol-lock          # eol-unlock for a rework
