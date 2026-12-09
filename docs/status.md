@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 9 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–59).
+here"); every change since September is in `docs/decisions-log.md` (§1–60).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -15,11 +15,11 @@ rather than rewritten, so the history of each finding stays readable.
 | Engine scenarios (`firmware/sim/run_sil.py`) | **19**, passing on the hand-written and the model-generated build |
 | Simulink component models (`model/model_list.m`) | **27**, each proven bit-exact against the C (b2b); the flashed C regenerated and compared on every `verify.sh --matlab` |
 | Prototype I/O against the firmware (`check_io.py`) | **46** checks, all agreeing: scaling, which pin each channel reads, switch and output polarities, crank and cam edges, injector cylinders and banks |
-| Simulink closed loop (`sim_ecu25kva`) | **47 checks**, four runs (start / load / stop; protection; current reading lost and boost overvoltage; crank signal lost) |
+| Simulink closed loop (`sim_ecu25kva`) | **51 checks**, five runs (start / load / stop switch held; protection; current reading lost and boost overvoltage; crank signal lost; battery at 9.2 V) |
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 539 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 541 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1031,7 +1031,7 @@ minutes):
 Before this check's own commit, the repository was clean and the same as
 GitHub.
 
-**Since 23 November** (decisions log §40–59):
+**Since 23 November** (decisions log §40–60):
 - **The flashed build is generated from the models** (§40–43, §54). There
   are 27 component models, each bit-exact against its hand-written twin
   (b2b). `verify.sh --matlab` regenerates them all and compares the C
@@ -1059,6 +1059,17 @@ GitHub.
   faults are the emission-related ones, amber as ours. Whether Bosch also
   lights the MIL is to be read from the old ECU. The sheet's stop on a
   failed oil or coolant sensor is now ours (§59).
+- **Every stop in the DSM sheet, followed** (§60, the owner: "we have to
+  follow the sheet"):
+  - red + Protect, so the DSE stops the set, for the rail sensor, the
+    rail off target, the metering valve, oil before cranking and the
+    speed sensor;
+  - new: the underspeed stop (190/1, 1310 rpm), ECU voltage high and low
+    (158/0, /1), and the stop switch held 2.5 s (970/31);
+  - the sheet's delays. Overspeed still trips at once, and 157/7 keeps 2 s
+    (the sheet's 0.5 s gave false faults);
+  - the 25 kVA battery-low warning (9.5 V) now comes after the sheet's
+    10 V stop, and a dead metering-current reading stops the set.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
@@ -1074,7 +1085,8 @@ GitHub.
   - the injector coil's resistance and hold currents (§38, §44).
 - **With the DSE:** the link and the data it shows (U4). Unplug the
   coolant sensor, then the oil sensor: after 2 s the DSE shows ECU Protect
-  and stops the set (§59).
+  and stops the set (§59). The same for the rail sensor after 0.5 s, and
+  for the stop switch held 3 s (§60).
 - **With the old ECU running:**
   - unplug the EGR valve and read DM1's lamp byte: is the MIL lit (§58)?
   - then iKonnect against our ECU.

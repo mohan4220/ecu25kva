@@ -67,7 +67,8 @@ static const float dg_edge[] = { DG_BAT_MEASURED_V, DG_BAT_EGR_LO, DG_BAT_EGR_HI
     -DG_EGR_DRIVE, DG_EGR_OPEN_A, DG_EGR_COAST, -DG_EGR_COAST, DG_EGR_HARD, DG_EGR_POS_PCT,
     DG_MU_OPEN_A, DG_MU_MAX_A, DG_RAIL_DEV_BAR, DG_SPD_HIGH_RPM, DG_OIL_RUN_KPA, DG_OIL_STOP_KPA,
     DG_BAT_HIGH_V, DG_BAT_HIGH_RET_V, DG_BAT_LOW_V, DG_BAT_LOW_RET_V,
-    DG_CLT_WARN_C, DG_CLT_WARN_RET_C, DG_CLT_STOP_C, DG_CLT_STOP_RET_C, 0.0f };
+    DG_CLT_WARN_C, DG_CLT_WARN_RET_C, DG_CLT_STOP_C, DG_CLT_STOP_RET_C,
+    DG_SPD_LOW_STOP_RPM, DG_ECU_V_HIGH_V, DG_ECU_V_LOW_V, 0.0f };
 static float dg_pick(float lo, float hi)
 {
     int r = rand() % 2000;
@@ -387,7 +388,7 @@ int main(void)
     /* the diagnoses and coolant protection (ecu_diag, decisions log 24, 35):
      * every input random over its range or, a third of the time, exactly on
      * one of diag.h's thresholds or one float step either side, and now and
-     * then NaN. All 14 conditions must agree on every tick, and each must
+     * then NaN. All 18 conditions must agree on every tick, and each must
      * have fired, or a match proves nothing. */
     { RT_MODEL_ecu_diag_T m; uint8_t cm[DG_N], cr[DG_N];
       long hit[DG_N] = {0}; bad = 0;
@@ -403,16 +404,18 @@ int main(void)
               .bat_high_act = dg_bit(), .bat_low_act = dg_bit(),
               .clt_c = dg_pick(-40, 140), .clt_ok = dg_bit(), .clt_low = dg_bit(),
               .clt_warn_act = dg_bit(), .clt_stop_act = dg_bit(),
+              .precrank = dg_bit(), .spd_armed = dg_bit(), .stop_sw = dg_bit(), .estop_act = dg_bit(),
           };
           diag_cond(&in, cr);
           ecu_diag_step(&m, in.running, in.ign_on, in.stopped, in.rpm, in.v_bat,
                         in.egr_duty, in.i_egr_f, in.egr_pos, in.egr_pos_ok, in.egr_off,
                         in.mu_duty, in.i_mu, in.i_mu_valid, in.rail_set, in.rail_bar, in.rail_ok,
                         in.oil_kpa, in.oil_ok, in.bat_high_act, in.bat_low_act,
-                        in.clt_c, in.clt_ok, in.clt_low, in.clt_warn_act, in.clt_stop_act, cm);
+                        in.clt_c, in.clt_ok, in.clt_low, in.clt_warn_act, in.clt_stop_act,
+                        in.precrank, in.spd_armed, in.stop_sw, in.estop_act, cm);
           for (int k = 0; k < DG_N; k++) { bad += cm[k] != cr[k]; hit[k] += cr[k]; }
       }
-      report("diagnoses and coolant protection, 14 conditions (mismatched)", (double)bad, 0);
+      report("diagnoses and coolant protection, 18 conditions (mismatched)", (double)bad, 0);
       long least = hit[0]; int kl = 0;
       for (int k = 1; k < DG_N; k++) if (hit[k] < least) { least = hit[k]; kl = k; }
       printf("   every condition fired; the least, #%d, %ld times\n", kl + 1, least);
@@ -458,18 +461,19 @@ int main(void)
           bad += !feq(d, e);
       }
       report("closed-valve duty on the learned coil (mismatched)", (double)bad, 0); }
-    /* DM1's lamps (ecu_lamps): random fault tables mixing the shutdown
-     * faults, the coolant and oil sensors' (3, 4), their near misses
-     * (110/16, 100/2, 520192/16, 190/16) and anything */
+    /* DM1's lamps (ecu_lamps): random fault tables mixing every stop in
+     * safety.c's table, their near misses (110/16, 520192/16, 190/16,
+     * 157/0, 158/16 ...) and anything */
     { RT_MODEL_ecu_lamps_T m; long nred = 0, namb = 0, n0 = 0; bad = 0;
-      static const uint32_t sp[] = { SPN_SPEED, SPN_POS, SPN_BOOST_RAIL, SPN_CLT, SPN_OIL, 111, 168, 2791, 1347, 157, 97 };
-      static const uint8_t fm[] = { 0, 0, 16, 18, 3, 4, 7, 31, 2 };
+      static const uint32_t sp[] = { SPN_SPEED, SPN_POS, SPN_BOOST_RAIL, SPN_CLT, SPN_OIL, 111, 168,
+                                     2791, SPN_METER, SPN_RAIL, 97, SPN_ECU_V, SPN_ESTOP };
+      static const uint8_t fm[] = { 0, 0, 16, 18, 3, 4, 7, 31, 2, 1, 8, 5, 6 };
       for (int i = 0; i < N; i++) {
           faults_t t; memset(&t, 0, sizeof t);
           t.n = (uint8_t)(rand() % (FAULTS_MAX + 1));
           for (int k = 0; k < FAULTS_MAX; k++) {      /* the unused rows too: only n may be read */
-              t.f[k].spn = rand() % 4 == 0 ? (uint32_t)rand() : sp[rand() % 11];
-              t.f[k].fmi = rand() % 4 == 0 ? (uint8_t)(rand() & 31) : fm[rand() % 9];
+              t.f[k].spn = rand() % 4 == 0 ? (uint32_t)rand() : sp[rand() % (int)(sizeof sp / sizeof sp[0])];
+              t.f[k].fmi = rand() % 4 == 0 ? (uint8_t)(rand() & 31) : fm[rand() % (int)(sizeof fm / sizeof fm[0])];
           }
           uint32_t spn[FAULTS_MAX]; uint8_t fmi[FAULTS_MAX], lm;
           for (int k = 0; k < FAULTS_MAX; k++) { spn[k] = t.f[k].spn; fmi[k] = t.f[k].fmi; }

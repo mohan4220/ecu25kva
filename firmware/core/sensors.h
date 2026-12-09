@@ -11,11 +11,13 @@ enum { S_CLT, S_OIL, S_RAIL, S_BOOST, S_EGR, S_N };
 extern const float sens_v_lo[S_N];  /* below: FMI 4 (CLT lower: 0.2 V is still a real 129 degC) */
 #define SENS_V_HI 4.8f              /* above: FMI 3 */
 #define SENS_FAULT_MS 100           /* out of range this long to set, in range to clear */
-/* A failed coolant or oil sensor stops the set (red + Protect, decisions
- * log 59), so its DTC waits this much longer: 2 s out of range in all, as
- * in KOEL's DSM sheet. Its substitute value still takes over at
- * SENS_FAULT_MS; back in range, the DTC drops at once. */
-#define SENS_STOP_MS 1900
+/* A range fault that stops the set (red + Protect) waits this much longer
+ * before it is reported, as in KOEL's DSM sheet (decisions log 59, 60):
+ * coolant and oil 2 s out of range in all, the rail pressure sensor 0.5 s
+ * (the sheet's fuel-rack position). Its substitute value still takes over
+ * at SENS_FAULT_MS; back in range, the DTC drops at once. */
+#define SENS_STOP_MS 1900           /* coolant, oil */
+#define SENS_RAIL_STOP_MS 400       /* the rail */
 
 typedef struct {
     float val[S_N];                 /* degC, kPa, bar, kPa abs, % */

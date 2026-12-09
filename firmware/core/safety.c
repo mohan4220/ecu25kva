@@ -13,18 +13,31 @@ int safety_check(float rpm, uint8_t crank_fault, uint8_t ignition, int running)
     return TRIP_NONE;
 }
 
+/* The faults that stop the set: KOEL's DSM sheet's red rows as this ECU
+ * detects them (decisions log 59, 60), and this ECU's own shutdowns */
+static const struct { uint32_t spn; uint8_t fmi; } stops[] = {
+    { SPN_SPEED, 0 }, { SPN_SPEED, 1 }, { SPN_SPEED, 8 },   /* over-, underspeed, speed sensor */
+    { SPN_POS, FMI_ANY },                                   /* crank position lost */
+    { SPN_BOOST_RAIL, FMI_HIGH_SEVERE },                    /* the injector boost rail */
+    { SPN_CLT, 0 }, { SPN_CLT, 3 }, { SPN_CLT, 4 },         /* coolant too hot; its sensor */
+    { SPN_OIL, 2 }, { SPN_OIL, 3 }, { SPN_OIL, 4 },         /* oil before cranking; its sensor */
+    { SPN_RAIL, 3 }, { SPN_RAIL, 4 }, { SPN_RAIL, 7 },      /* the sheet's rack: the rail ... */
+    { SPN_METER, FMI_ANY },                                 /* ... and the metering valve */
+    { SPN_ECU_V, 0 }, { SPN_ECU_V, 1 },                     /* ECU voltage */
+    { SPN_ESTOP, 31 },                                      /* the stop switch held */
+};
+
 uint8_t fault_lamps(const faults_t *t)
 {
     uint8_t l = 0;
-    for (int i = 0; i < t->n; i++)
-        l |= ((t->f[i].spn == SPN_SPEED && t->f[i].fmi == 0)
-              || t->f[i].spn == SPN_POS
-              || (t->f[i].spn == SPN_BOOST_RAIL && t->f[i].fmi == FMI_HIGH_SEVERE)
-              || (t->f[i].spn == SPN_CLT && t->f[i].fmi == 0)    /* coolant: log 35 */
-              || ((t->f[i].spn == SPN_CLT || t->f[i].spn == SPN_OIL)
-                  && (t->f[i].fmi == 3 || t->f[i].fmi == 4)))    /* their sensors: log 59 */
-             ? LAMP_RED | LAMP_PROTECT        /* shutdown: the DSE stops only on Protect */
-             : LAMP_AMBER;
+    for (int i = 0; i < t->n; i++) {
+        uint8_t stop = 0;
+        for (unsigned k = 0; k < sizeof stops / sizeof stops[0]; k++)
+            stop |= t->f[i].spn == stops[k].spn
+                    && (stops[k].fmi == FMI_ANY || t->f[i].fmi == stops[k].fmi);
+        l |= stop ? LAMP_RED | LAMP_PROTECT     /* a stop: the DSE stops only on Protect */
+                  : LAMP_AMBER;
+    }
     return l;
 }
 #endif

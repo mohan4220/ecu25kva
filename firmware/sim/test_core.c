@@ -547,13 +547,15 @@ static void ecu_hold(ecu_io *io, float rpm, uint32_t dur, uint32_t *t, int *toot
         ecu_spin(io, rpm, 1, t, tooth, 1);
 }
 
+static int dtc_active(uint32_t spn, uint8_t fmi);
+
 static void test_underspeed(void)
 {
     ecu_io io; uint32_t t; int tooth;
     ecu_running(&io, &t, &tooth);
     ecu_hold(&io, 1500, 3000, &t, &tooth);          /* the setpoint ramp is over */
     CHECK(io.fault_n == 0);
-    ecu_hold(&io, 1340, 2900, &t, &tooth);
+    ecu_hold(&io, 1340, 3900, &t, &tooth);          /* 4 s, the sheet's speed rows */
     CHECK(io.fault_n == 0);
     ecu_hold(&io, 1340, 200, &t, &tooth);
     CHECK(io.fault_n == 1);
@@ -562,10 +564,31 @@ static void test_underspeed(void)
     CHECK(io.fault_n == 1);
     ecu_hold(&io, 1410, 200, &t, &tooth);
     CHECK(io.fault_n == 0);
-    ecu_hold(&io, 1340, 4200, &t, &tooth);           /* and one DM1 after it rose */
+    ecu_hold(&io, 1340, 5200, &t, &tooth);           /* and one DM1 after it rose */
     const nvm_dtc *d = log_dtc_find(ecu_nvm_live(), SPN_SPEED, FMI_LOW_MODERATE);
     CHECK(d && (d->status & DTC_ACTIVE));
-    CHECK(spin_lamps == LAMP_AMBER);                 /* not Protect: the DSE decides */
+    CHECK(spin_lamps == LAMP_AMBER);                 /* the warning: not Protect */
+}
+
+/* Underspeed also stops the set, as the sheet's 190/1 (decisions log 60):
+ * at or below 1310 rpm, the 25 kVA DSE's own underspeed stop, for the
+ * sheet's 4 s, red + Protect, with the warning (190/18) beside it. 1320
+ * rpm: the warning alone. Armed as the warning is. */
+static void test_underspeed_stop(void)
+{
+    ecu_io io; uint32_t t; int tooth;
+    ecu_running(&io, &t, &tooth);
+    ecu_hold(&io, 1500, 3000, &t, &tooth);
+    ecu_hold(&io, 1320, 4500, &t, &tooth);
+    CHECK(dtc_active(SPN_SPEED, FMI_LOW_MODERATE) && !dtc_active(SPN_SPEED, 1));
+    ecu_hold(&io, 1300, 3900, &t, &tooth);
+    CHECK(!dtc_active(SPN_SPEED, 1));
+    ecu_hold(&io, 1300, 200, &t, &tooth);
+    CHECK(dtc_active(SPN_SPEED, 1) && io.state == ECU_RUN);    /* the DSE stops it, not us */
+    ecu_hold(&io, 1300, 1000, &t, &tooth);
+    CHECK((spin_bam_lamps & (LAMP_RED | LAMP_PROTECT)) == (LAMP_RED | LAMP_PROTECT));
+    ecu_hold(&io, 1320, 20, &t, &tooth);
+    CHECK(!dtc_active(SPN_SPEED, 1));                           /* heals at once */
 }
 
 /* ---- service link framing ---- */
@@ -919,10 +942,14 @@ static void test_dtc_code_table(void)
         { 2791, 0, 0x040400 }, { 2791, 7, 0x040407 }, { 2791, 6, 0x049006 },
         { 520192, 0, 0x214800 }, { 520192, 16, 0x214810 }, { 520192, 18, 0x214712 },
         { 628, 13, 0x06020D },
+        /* the sheet's stops taken on 9 Dec (decisions log 60): the code of
+         * the warning beside them, told apart by the failure-type byte */
+        { 190, 1, 0x050601 }, { 158, 0, 0x056300 }, { 158, 1, 0x056201 },
     };
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++)
         CHECK(dtc_code(t[i].spn, t[i].fmi) == t[i].code);
     CHECK(dtc_code(9999, 1) == 0x1FFF01u);          /* unmapped: P1FFF, never hidden */
+    CHECK(dtc_code(970, 31) == 0x1FFF1Fu);          /* the stop switch: no SAE J2012 code */
 }
 
 static void test_uds_read_dtcs_empty(void)
@@ -1286,8 +1313,53 @@ static void test_ecu_oil_clt_sensor_stop(void)
         *k[i].v = good;     ticks(&io, 150, 1);
         CHECK(!dtc_active(k[i].spn, k[i].fmi) && io.fault_n == 0);         /* back: dropped */
     }
-    io.v_rail = 4.95f; ticks(&io, 150, 1);                 /* another sensor: at once, a warning */
-    CHECK(dm1_first_spn(&io, 157) && dm1_fmi == 3 && dm1_lamps == LAMP_AMBER);
+    io.v_boost = 4.95f; ticks(&io, 150, 1);                /* another sensor: at once, a warning */
+    CHECK(dm1_first_spn(&io, 102) && dm1_fmi == 3 && dm1_lamps == LAMP_AMBER);
+}
+
+/* The rail pressure sensor stops the set too: the sheet's fuel-rack
+ * position (1210/3, /4), 0.5 s (decisions log 60). 157/3 or /4 half a
+ * second after the reading leaves its range, red + Protect; a shorter
+ * glitch, nothing; back in range, dropped at once. */
+static void test_rail_sensor_stop(void)
+{
+    ecu_io io; ecu_up(&io);
+    io.v_rail = 4.95f; ticks(&io, 300, 1);
+    io.v_rail = 2.5f;  ticks(&io, 150, 1);
+    CHECK(log_dtc_find(ecu_nvm_live(), 157, 3) == NULL);           /* 0.3 s: nothing */
+    io.v_rail = 0.0f;  ticks(&io, 490, 1);
+    CHECK(!dtc_active(157, 4));
+    ticks(&io, 20, 1);
+    CHECK(dtc_active(157, 4));
+    CHECK(dm1_first_spn(&io, 157) && dm1_fmi == 4 && dm1_lamps == (LAMP_RED | LAMP_PROTECT));
+    io.v_rail = 2.5f;  ticks(&io, 150, 1);
+    CHECK(!dtc_active(157, 4));
+}
+
+/* DM1's lamps follow KOEL's DSM sheet (decisions log 59, 60): each fault
+ * the sheet stops the engine on, as this ECU detects it, is red + Protect,
+ * on which the DSE shuts down; every other is amber. */
+static void test_lamps_sheet_stops(void)
+{
+    static const struct { uint32_t spn; uint8_t fmi, stop; } k[] = {
+        { 190, 0, 1 }, { 190, 1, 1 }, { 190, 8, 1 }, { 190, 16, 0 }, { 190, 18, 0 },
+        { 636, 2, 1 }, { 520192, 0, 1 }, { 520192, 16, 0 }, { 520192, 18, 0 },
+        { 110, 0, 1 }, { 110, 3, 1 }, { 110, 4, 1 }, { 110, 16, 0 }, { 111, 18, 0 },
+        { 100, 2, 1 }, { 100, 3, 1 }, { 100, 4, 1 },
+        { 157, 3, 1 }, { 157, 4, 1 }, { 157, 7, 1 }, { 1347, 5, 1 }, { 1347, 6, 1 },
+        { 158, 0, 1 }, { 158, 1, 1 }, { 970, 31, 1 },
+        { 168, 16, 0 }, { 168, 18, 0 }, { 2791, 0, 0 }, { 2791, 5, 0 }, { 2791, 6, 0 },
+        { 2791, 7, 0 }, { 27, 3, 0 }, { 27, 4, 0 }, { 102, 3, 0 }, { 105, 4, 0 },
+        { 97, 31, 0 }, { 628, 13, 0 },
+    };
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++) {
+        faults_t t; memset(&t, 0, sizeof t);
+        faults_set(&t, k[i].spn, k[i].fmi);
+        uint8_t want = k[i].stop ? (LAMP_RED | LAMP_PROTECT) : LAMP_AMBER;
+        if (fault_lamps(&t) != want)
+            printf("   lamps for %lu/%u\n", (unsigned long)k[i].spn, k[i].fmi);
+        CHECK(fault_lamps(&t) == want);
+    }
 }
 
 static void test_ecu_wdg(void)
@@ -1563,7 +1635,7 @@ static void test_ecu_ms_wrap(void)                    /* M2 */
 static void test_ecu_bam_not_split(void)              /* M5 */
 {
     ecu_io io; ecu_up(&io);
-    io.v_rail = 4.95f; io.v_egr = 0.1f; io.v_boost = 4.95f;   /* reported at once */
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_boost = 4.95f;    /* reported at once */
     ticks(&io, 150, 1);
     CHECK(io.fault_n == 3);
     ticks(&io, 850, 0);                       /* queue full when DM1 (a BAM) is due */
@@ -1974,7 +2046,7 @@ static void test_ecu_dm2_waits_for_bam(void)
     ecu_io io; ecu_up(&io);
     io.v_oil = 0.1f; io.v_boost = 4.95f; ticks(&io, SENS_SET_MS, 1);
     io.v_oil = 0.5f; io.v_boost = 2.5f;  ticks(&io, 150, 1);   /* two stored: DM2 is a BAM */
-    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;      /* three active: DM1 is a BAM */
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_boost = 0.1f;      /* three active: DM1 is a BAM */
     int dm1_cm = -1, dm1_last_dt = -1, dm2_cm = -1, dt_seen = 0, asked = 0;
     for (int i = 0; i < 3000 && dm2_cm < 0; i++) {
         ticks(&io, 1, 0);
@@ -2366,7 +2438,7 @@ static void test_ecu_dm1_not_starved(void)            /* I2 */
     ecu_io io; ecu_up(&io);
     io.v_oil = 0.1f; io.v_boost = 4.95f; ticks(&io, SENS_SET_MS, 1);
     io.v_oil = 0.5f; io.v_boost = 2.5f;  ticks(&io, 150, 1);   /* two stored */
-    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;      /* three active: DM1 is a BAM */
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_boost = 0.1f;      /* three active: DM1 is a BAM */
     ticks(&io, 200, 1);
     int dm1 = 0;
     for (int i = 0; i < 20000; i++) {
@@ -2397,7 +2469,7 @@ static void test_ecu_wdg_reset_saved(void)            /* I3 */
 static void test_ecu_bam_dt_not_dropped(void)         /* review M2, graded Important */
 {
     ecu_io io; ecu_up(&io);
-    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_boost = 4.95f;
     ticks(&io, 150, 1);
     while (1) {                               /* to the DM1 TP.CM */
         ticks(&io, 1, 0);
@@ -2505,8 +2577,9 @@ static void test_afterrun_cancelled_by_ignition(void)
     CHECK(io.main_relay == 1 && io.afterrun == 0);
 }
 
-/* Pin 25: an operator stop. SHUTDOWN, no DTC, no red lamp, and it holds
- * after the switch is released, until a real ignition cycle. */
+/* Pin 25: an operator stop. SHUTDOWN at once, and it holds after the
+ * switch is released, until a real ignition cycle. A short press stores no
+ * DTC and lights no lamp; held 2.5 s it is 970/31 (test_estop_dtc). */
 static void test_stop_switch(void)
 {
     ecu_io io; uint32_t t; int tooth;
@@ -2611,9 +2684,11 @@ static void test_diag_cond(void)
     in = dg_base(); in.rpm = 1600; CHECK(dg1(in, DG_SPD_HIGH));
     in.rpm = 1580;       CHECK(!dg1(in, DG_SPD_HIGH));
 
-    in = dg_base(); in.running = 0; in.stopped = 1; in.oil_kpa = 300;
+    in = dg_base(); in.running = 0; in.stopped = 1; in.precrank = 1; in.oil_kpa = 300;
     CHECK(dg1(in, DG_SPD_ERRATIC) && !dg1(in, DG_OIL_PLAUS));
     in.oil_kpa = 150;    CHECK(!dg1(in, DG_SPD_ERRATIC) && dg1(in, DG_OIL_PLAUS));
+    in.precrank = 0;     CHECK(!dg1(in, DG_OIL_PLAUS));   /* after a stop: the sheet checks before cranking */
+    in.precrank = 1;
     in.oil_kpa = 50;     CHECK(!dg1(in, DG_SPD_ERRATIC) && !dg1(in, DG_OIL_PLAUS));
     in.oil_kpa = 300; in.oil_ok = 0; CHECK(!dg1(in, DG_SPD_ERRATIC));
     in.oil_ok = 1; in.stopped = 0;   CHECK(!dg1(in, DG_SPD_ERRATIC));   /* teeth: turning */
@@ -2631,6 +2706,23 @@ static void test_diag_cond(void)
     in.bat_low_act = 0; in.v_bat = 9.3f;
     in.running = 0;      CHECK(!dg1(in, DG_BAT_LOW));    /* cranking dips are not a fault */
     in.running = 1; in.v_bat = 0; CHECK(!dg1(in, DG_BAT_LOW));   /* not measured */
+
+    /* the sheet's stops taken on 9 Dec (decisions log 60) */
+    in = dg_base(); in.spd_armed = 1; in.rpm = 1305; CHECK(dg1(in, DG_SPD_LOW_STOP));
+    in.rpm = 1310;       CHECK(dg1(in, DG_SPD_LOW_STOP));   /* at or below, as the sheet's */
+    in.rpm = 1320;       CHECK(!dg1(in, DG_SPD_LOW_STOP));
+    in.rpm = 1305; in.spd_armed = 0; CHECK(!dg1(in, DG_SPD_LOW_STOP));   /* not armed: starting */
+    in = dg_base(); in.v_bat = 15.1f; CHECK(dg1(in, DG_ECU_V_HIGH));
+    in.v_bat = 14.9f;    CHECK(!dg1(in, DG_ECU_V_HIGH));
+    in.running = 0; in.v_bat = 15.1f; CHECK(dg1(in, DG_ECU_V_HIGH));   /* at any time */
+    in = dg_base(); in.v_bat = 9.9f; CHECK(dg1(in, DG_ECU_V_LOW));
+    in.v_bat = 10.1f;    CHECK(!dg1(in, DG_ECU_V_LOW));
+    in.v_bat = 9.9f; in.running = 0; CHECK(!dg1(in, DG_ECU_V_LOW));    /* cranking: not (doubt 2) */
+    in.running = 1; in.v_bat = 0; CHECK(!dg1(in, DG_ECU_V_LOW) && !dg1(in, DG_ECU_V_HIGH));
+    in = dg_base(); in.stop_sw = 1; CHECK(dg1(in, DG_ESTOP));
+    in.stop_sw = 0;      CHECK(!dg1(in, DG_ESTOP));
+    in.estop_act = 1;    CHECK(dg1(in, DG_ESTOP));          /* active: held to the ignition cycle */
+    in.ign_on = 0;       CHECK(!dg1(in, DG_ESTOP));
 }
 
 /* The valve coasts (target 0) but reads half open: amber after 1 s,
@@ -2653,14 +2745,15 @@ static void test_diag_egr_stuck_open(void)
     CHECK(io.fault_n == 0 && !dtc_active(2791, 0));
 }
 
-/* 1600 rpm, under the 1650 trip: the high-speed warning, AMBER -- the
- * lamp rule used to call every speed fault but underspeed red. */
+/* 1600 rpm, under the 1650 trip: the high-speed warning after the sheet's
+ * 4 s, AMBER -- the lamp rule used to call every speed fault but
+ * underspeed red. */
 static void test_diag_speed_high(void)
 {
     ecu_io io; uint32_t t; int tooth;
     ecu_running(&io, &t, &tooth);
     ecu_hold(&io, 1500, 3000, &t, &tooth);
-    ecu_hold(&io, 1600, 1900, &t, &tooth);
+    ecu_hold(&io, 1600, 3900, &t, &tooth);
     CHECK(io.fault_n == 0);
     ecu_hold(&io, 1600, 200, &t, &tooth);
     CHECK(io.fault_n == 1 && dtc_active(SPN_SPEED, 16) && io.state == ECU_RUN);
@@ -2713,40 +2806,106 @@ static void test_diag_coolant(void)
     CHECK(!dtc_active(111, 18));
 }
 
+/* Charging lost long ago: 9.3 V while running. Below 10 V the sheet stops
+ * the set after 5 s (158/1, red + Protect; decisions log 60); the 25 kVA
+ * DSE's warning (168/18) follows at 10 s. */
 static void test_diag_battery_low(void)
 {
     ecu_io io; uint32_t t; int tooth;
     ecu_running(&io, &t, &tooth);
     ecu_hold(&io, 1500, 3000, &t, &tooth);
-    io.v_bat = 9.3f;                                    /* charging lost long ago */
-    ecu_hold(&io, 1500, 9900, &t, &tooth);
+    io.v_bat = 9.3f;
+    ecu_hold(&io, 1500, 4900, &t, &tooth);
     CHECK(io.fault_n == 0);
     ecu_hold(&io, 1500, 200, &t, &tooth);
-    CHECK(io.fault_n == 1 && dtc_active(168, 18) && io.state == ECU_RUN);
+    CHECK(io.fault_n == 1 && dtc_active(158, 1) && io.state == ECU_RUN);
+    ecu_hold(&io, 1500, 4800, &t, &tooth);
+    CHECK(io.fault_n == 1);
+    ecu_hold(&io, 1500, 200, &t, &tooth);
+    CHECK(io.fault_n == 2 && dtc_active(168, 18));
+    ecu_hold(&io, 1500, 1000, &t, &tooth);
+    CHECK((spin_bam_lamps & (LAMP_RED | LAMP_PROTECT)) == (LAMP_RED | LAMP_PROTECT));
     io.v_bat = 9.8f;                                    /* under the 10.0 V return: still on */
     ecu_hold(&io, 1500, 10, &t, &tooth);
-    CHECK(io.fault_n == 1);
+    CHECK(dtc_active(158, 1) && dtc_active(168, 18));
     io.v_bat = 13.8f;
     ecu_hold(&io, 1500, 10, &t, &tooth);
-    CHECK(io.fault_n == 0);                             /* heals at once */
+    CHECK(io.fault_n == 0);                             /* both heal at once */
 }
 
-/* Engine stopped, ignition on. 150 kPa: the oil sensor reads high (100/2).
- * 500 kPa: nothing reads that at rest but a turning engine -- the speed
- * sensor is the suspect (190/8). */
+/* ECU voltage high (158/0: the sheet's 15 V, 5 s) stops the set at any
+ * time, ahead of the 25 kVA DSE's own warning (168/16, 10 s). Low (158/1)
+ * is running only: before cranking 9 V is nothing (decisions log 60). */
+static void test_diag_ecu_voltage(void)
+{
+    ecu_io io;
+    ecu_up(&io);
+    io.v_bat = 9.0f;  ticks(&io, 6000, 1);
+    CHECK(!dtc_active(158, 1));
+    io.v_bat = 15.5f; ticks(&io, 4900, 1);
+    CHECK(!dtc_active(158, 0));
+    ticks(&io, 200, 1);
+    CHECK(dtc_active(158, 0) && !dtc_active(168, 16));
+    CHECK(dm1_first_spn(&io, 158) && dm1_fmi == 0 && dm1_lamps == (LAMP_RED | LAMP_PROTECT));
+    io.v_bat = 13.8f; ticks(&io, 10, 1);
+    CHECK(!dtc_active(158, 0));
+}
+
+/* Before cranking, ignition on. 150 kPa: the oil sensor reads high, 100/2
+ * after the sheet's 0.5 s. 500 kPa: nothing reads that at rest but a
+ * turning engine -- the speed sensor is the suspect, 190/8 after the
+ * sheet's 4 s. Both stop the set (red + Protect; decisions log 60). */
 static void test_diag_oil_at_rest(void)
 {
     ecu_io io;
     ecu_up(&io);
     io.v_oil = 0.5f + 4.0f * 0.15f;                     /* 150 kPa */
-    ticks(&io, 1990, 1);
+    ticks(&io, 490, 1);
     CHECK(io.fault_n == 0);
     ticks(&io, 20, 1);
     CHECK(io.fault_n == 1 && dtc_active(100, 2));
+    CHECK(dm1_first_spn(&io, 100) && dm1_fmi == 2 && dm1_lamps == (LAMP_RED | LAMP_PROTECT));
     io.v_oil = 2.5f;                                    /* 500 kPa */
-    ticks(&io, 2010, 1);
-    CHECK(io.fault_n == 1 && !dtc_active(100, 2) && dtc_active(SPN_SPEED, 8));
+    ticks(&io, 3990, 1);
+    CHECK(!dtc_active(100, 2) && !dtc_active(SPN_SPEED, 8));
+    ticks(&io, 20, 1);
+    CHECK(io.fault_n == 1 && dtc_active(SPN_SPEED, 8));
     CHECK(io.state != ECU_SHUTDOWN);
+}
+
+/* After our own stop (pin 25), oil still falling through 100-200 kPa is
+ * not the pre-crank fault: the sheet checks it before cranking only. */
+static void test_diag_oil_after_stop(void)
+{
+    ecu_io io; uint32_t t; int tooth;
+    ecu_running(&io, &t, &tooth);
+    tick_t = t;
+    io.stop_sw = 1; ticks(&io, 1, 1);
+    io.stop_sw = 0;
+    io.v_oil = 0.5f + 4.0f * 0.15f;                     /* 150 kPa, the engine stopped */
+    ticks(&io, 4000, 1);
+    CHECK(io.state == ECU_SHUTDOWN && !dtc_active(100, 2));
+}
+
+/* The stop switch held 2.5 s: the sheet's 970/31, red + Protect, held until
+ * the ignition cycles (decisions log 60). A shorter press stops the engine
+ * just the same (§18), without the code. */
+static void test_estop_dtc(void)
+{
+    ecu_io io; uint32_t t; int tooth;
+    ecu_running(&io, &t, &tooth);
+    tick_t = t;
+    io.stop_sw = 1; ticks(&io, 2400, 1);
+    io.stop_sw = 0; ticks(&io, 100, 1);
+    CHECK(io.state == ECU_SHUTDOWN && log_dtc_find(ecu_nvm_live(), 970, 31) == NULL);
+    ign_cycle(&io);
+    io.stop_sw = 1; ticks(&io, 2600, 1);
+    CHECK(dtc_active(970, 31));
+    CHECK(dm1_first_spn(&io, 970) && dm1_fmi == 31 && dm1_lamps == (LAMP_RED | LAMP_PROTECT));
+    io.stop_sw = 0; ticks(&io, 3000, 1);
+    CHECK(dtc_active(970, 31));                          /* released: still held */
+    ign_cycle(&io);
+    CHECK(!dtc_active(970, 31));                         /* the ignition cycled */
 }
 
 /* Pin 21: water in fuel. Amber after WIF_MS, never a stop; a blip shorter
@@ -3055,6 +3214,8 @@ int main(void)
     test_ecu_ignition();
     test_ecu_crank_loss();
     test_ecu_oil_clt_sensor_stop();
+    test_rail_sensor_stop();
+    test_lamps_sheet_stops();
     test_ecu_wdg();
     test_ecu_can_rates();
     test_ecu_can_overflow();
@@ -3128,6 +3289,7 @@ int main(void)
     test_ecu_wdg_reset_saved();
     test_ecu_bam_dt_not_dropped();
     test_underspeed();
+    test_underspeed_stop();
     test_main_relay_held_with_ignition();
     test_afterrun_waits_for_stop_and_save();
     test_afterrun_waits_for_save_gap();
@@ -3140,8 +3302,11 @@ int main(void)
     test_diag_egr_stuck_open();
     test_diag_speed_high();
     test_diag_battery_low();
+    test_diag_ecu_voltage();
     test_diag_coolant();
     test_diag_oil_at_rest();
+    test_diag_oil_after_stop();
+    test_estop_dtc();
     test_isotp_roundtrip();
     test_isotp_lost_cf();
     test_link_roundtrip();

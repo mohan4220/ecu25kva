@@ -234,10 +234,10 @@ every 0.67 ms.
 **Underspeed is a warning, not a state.** In RUN, once the setpoint ramp
 has finished, speed below **1350 rpm for 3 s** raises SPN 190 FMI 18 in
 DM1 with the **amber** lamp only. Speed above **1400 rpm for 1 s** clears
-it. The engine keeps governing: the DSE's own under-frequency settings
-decide whether the set stops. 1350 rpm is also the load-step scenario's
-floor, so a normal load step never raises it. (The red and Protect lamps
-stay with the real shutdowns: overspeed, SPN 190 FMI 0, and sync loss.)
+it. The engine keeps governing. 1350 rpm is also the load-step scenario's
+floor, so a normal load step never raises it. Below it, at or below 1310
+rpm for 4 s, the underspeed stop (SPN 190 FMI 1, red + Protect) asks the
+DSE to stop the set, as KOEL's DSM sheet does (decisions log §60).
 
 **The latch clears only on a real ignition cycle**: ignition off for at
 least 500 ms *with the engine stopped*, then on. A bouncing contact or a
@@ -295,12 +295,14 @@ on DM1, so a unit that skipped the line says so on the DSE's screen.
 
 **Range faults:**
 - Out of range for **100 ms** raises a fault: FMI 3 for too high (an open
-  circuit), FMI 4 for too low (a short). It is amber, a warning.
-- **The coolant and oil sensors stop the set** (decisions log §59, KOEL's
-  DSM sheet). Their FMI 3 and 4 are reported only after **2 s** out of
-  range in all, with red + Protect, on which the DSE shuts down; a shorter
-  glitch reports nothing, and back in range the code drops at once. Only
-  the code waits: the value is handled as below from 100 ms.
+  circuit), FMI 4 for too low (a short). Amber, a warning, except:
+- **The coolant, oil and rail pressure sensors stop the set** (decisions
+  log §59, §60, KOEL's DSM sheet). Their FMI 3 and 4 are reported only
+  after **2 s** (coolant, oil) or **0.5 s** (rail: the sheet's fuel-rack
+  position) out of range in all, with red + Protect, on which the DSE
+  shuts down; a shorter glitch reports nothing, and back in range the
+  code drops at once. Only the code waits: the value is handled as below
+  from 100 ms.
 - **From the first moment out of range, the last good value is held.**
   The 100 ms delay only delays the fault code; it never lets a bad value
   through.
@@ -312,31 +314,44 @@ on DM1, so a unit that skipped the line says so on the DSE's screen.
 
 **Engine-side diagnoses** (`core/diag.h`, decisions log 24, from the 20 kVA
 set's DSM sheet, and since §35 from the 25 kVA set's own DSE settings where
-it has them). All are **amber**, and the engine keeps running, except 110/0:
-red and Protect, on which the DSE shuts the set down. Each has its own
-debounce and healing time:
+it has them). **Each fault KOEL's sheet stops the engine on is a stop: red +
+Protect, on which the DSE shuts the set down** (decisions log §60, "we have
+to follow the sheet"); the rest are amber, and the engine keeps running.
+Our ECU stops the engine itself only for its own trips (overspeed, sync,
+the boost rail, the stop switch). Each has its own debounce and healing
+time:
 
 | Code | Fault | Condition | Set / clear |
 |---|---|---|---|
 | 2791/5 | EGR open load | \|duty\| > 20 %, filtered current ≤ 0.1 A, running, 10–15 V | 200 / 130 ms |
 | 2791/0 | EGR stuck open | duty below 5 %, position above 35 % | 1 s / 200 ms |
 | 2791/7 | EGR stuck shut | duty ≥ 90 %, position below 35 % | 1 s / 200 ms |
-| 1347/5 | Metering valve open load | driven so even a 6.91 Ω coil would carry > 0.25 A, reading < 0.05 A (only with ISNS_MU; §34) | 500 ms / at once |
-| 1347/6 | Metering valve over current | coil current > 3.0 A | 500 ms / at once |
-| 157/7 | Rail pressure off target | running, off by > 150 bar and > 25 % | 2 s / 1 s |
-| 190/16 | Speed high (warning) | running, above 1590 rpm | 2 s / 1 s |
-| 190/8 | Speed sensor | oil above 200 kPa, no crank tooth for 1 s | 2 s / at once |
-| 100/2 | Oil pressure at rest | engine stopped, 100–200 kPa | 2 s / at once |
+| 1347/5 | Metering valve open load: **stop** | driven so even a 6.91 Ω coil would carry > 0.25 A, reading < 0.05 A (only with ISNS_MU; §34) | 500 ms / at once |
+| 1347/6 | Metering valve over current: **stop** | coil current > 3.0 A | 500 ms / at once |
+| 157/7 | Rail pressure off target: **stop** | running, off by > 150 bar and > 25 % | 2 s / at once |
+| 190/16 | Speed high (warning) | running, above 1590 rpm | 4 s / at once |
+| 190/1 | Underspeed: **stop** | running, the setpoint ramp over, at or below 1310 rpm (the 25 kVA DSE's own stop) | 4 s / at once |
+| 190/8 | Speed sensor: **stop** | oil above 200 kPa, no crank tooth for 1 s | 4 s / at once |
+| 100/2 | Oil pressure before cranking: **stop** | before the first crank (WAIT), stopped, 100–200 kPa | 0.5 s / at once |
+| 158/0 | ECU voltage high: **stop** | above 15.0 V | 5 s / at once |
+| 158/1 | ECU voltage low: **stop** | running, below 10.0 V | 5 s / at once |
 | 168/16 | Battery high | above 15.0 V, back below 14.5 V (25 kVA DSE) | 10 s / at once |
 | 168/18 | Battery low | running, below 9.5 V, back above 10.0 V (25 kVA DSE) | 10 s / at once |
 | 110/16 | Coolant hot (warning) | above 100 °C, back below 98 °C | 2 s / at once |
-| 110/0 | Coolant too hot: **red + Protect, the DSE stops the set** | above 104 °C, back below 102 °C | 2 s / at once |
+| 110/0 | Coolant too hot: **stop** | above 104 °C, back below 102 °C | 2 s / at once |
 | 111/18 | Coolant level low | pin 43's switch open (closed = level OK) | 5 s / 1 s |
+| 970/31 | Stop switch held: **stop** | pin 25 held 2.5 s (the stop itself is at once, §18) | 2.5 s / the next ignition cycle |
 
 Every threshold is calibration: the 25 kVA set's DSE where it has one
-(battery), KOEL's 20 kVA sheet where it does not (coolant, chosen by the
-owner for this set on 23 Nov), or chosen here. Coolant level also goes to
-the DSE as SPN 111 in EFL/P1.
+(battery warnings, underspeed), KOEL's 20 kVA sheet where it does not
+(coolant, chosen by the owner for this set on 23 Nov; ECU voltage), or
+chosen here. The delays are the sheet's, except two: overspeed trips at
+once (the sheet waits 4 s), and 157/7 keeps 2 s, because the sheet's 0.5 s
+belongs to its rack's "actuator stuck" test and, on this rail deviation,
+stored false faults in 3 of the 19 scenarios (§60). **The 25 kVA DSE's
+battery-low warning (9.5 V) sits under the sheet's 10 V stop**, so with
+the battery that low the set stops at 5 s, before the warning's 10 s.
+Coolant level also goes to the DSE as SPN 111 in EFL/P1.
 
 When 1347/5 or 1347/6 is active, the metering loop stops trusting ISNS_MU
 and runs on feedforward alone (decisions log 25).
@@ -369,7 +384,7 @@ the address it talks to the ECU from, 44 its J1939-75 instrumentation
 | EFL/P1 | 65263 | 500 ms | Oil pressure |
 | ET1 | 65262 | 1 s | Coolant temperature |
 | IC1 | 65270 | 1 s | Charge-air temperature (pin 79) |
-| DM1 | 65226 | 1 s, and at once on a change | Active faults and lamps: red + Protect = shutdown fault (a failed coolant or oil sensor among them, §59), amber = a warning. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both. Each fault's occurrence count is the fault memory's. A change sends DM1 at most once a second per fault; a second change inside that second waits for the next periodic DM1 (J1939-73 §5.7.1) |
+| DM1 | 65226 | 1 s, and at once on a change | Active faults and lamps: red + Protect = a stop (every stop of KOEL's DSM sheet, §59, §60, and our own trips), amber = a warning. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both. Each fault's occurrence count is the fault memory's. A change sends DM1 at most once a second per fault; a second change inside that second waits for the next periodic DM1 (J1939-73 §5.7.1) |
 | HOURS | 65253 | 10 s | Engine hours (0.05 h/bit) |
 
 **Sent on request** (a J1939 request addressed to us, 0, or to everyone),
@@ -455,7 +470,7 @@ dev-kit spec. Until then, the simulator decodes them from the image
 | Sync-loss trip | Lost crank signal (50 ms) or a wheel that no longer makes sense | `crank.c`, `ecu.c` |
 | Injection cancel | Any command not yet started when a trip happens | `inject_cancel` |
 | Metering valve closed in SHUTDOWN | Rail pressure falls after a trip | `rail.h` `METER_CLOSED` |
-| Underspeed warning | A set held below 1350 rpm for 3 s (overload, a fuel fault): SPN 190 FMI 18, amber. **No shutdown**: the DSE decides | `ecu.c` `underspeed()` |
+| Underspeed | A set held below 1350 rpm for 4 s (overload, a fuel fault): the warning, SPN 190 FMI 18, amber. At or below 1310 rpm for 4 s: the stop, SPN 190 FMI 1, red + Protect, on which the DSE stops the set (the DSM sheet, decisions log §60) | `ecu.c` `underspeed()`, `diag.c` |
 | Boost rail warnings | Held over 104 V for 2 s (the hardware zener clamping, below the 106 V trip): amber SPN 520192 FMI 16. Under 80 V for 0.5 s while cranking or running (a dead boost): amber FMI 18. Both clear after as long the other way | `mode.c` `boostm_step` |
 | Boost overvoltage | Rail over 106 V for 20 ms: stop the boost, SHUTDOWN, red SPN 520192 FMI 0. The boost is also off in SHUTDOWN. A 110 V zener on DIS/EN backs it in hardware (105–119 V) | `ecu.c` `boost_guard()`; injector sheet |
 | EGR stall | Over 5 A for 1.5 s: the bridge coasts 5 s, amber SPN 2791 FMI 6; the third stall holds it off to the next ignition cycle. **No shutdown** | `ecu.c` `egr_guard()` |
@@ -532,7 +547,7 @@ make -C firmware/sim test                       # 101 unit tests and 7 bootloade
 | 13 | Power cut mid-save | the previous save loads |
 | 14 | Stored faults over CAN | DM2 reads them; DM3 clears them and leaves active ones |
 | 15 | One lost crank tooth | logged as a crank-sensor fault, not overspeed |
-| 16 | Overload, 30 kW | settles near 1190 rpm; SPN 190 FMI 18 within 5 s, amber only; never shuts down |
+| 16 | Overload, 30 kW | settles near 1190 rpm; SPN 190 FMI 18 within 5 s, amber; then 190/1, red + Protect: the DSE stops the set, our ECU does not |
 
 Scenario 16 relies on one model assumption: the alternator's voltage
 regulator rolls the voltage off below 47 Hz (`AVR_KNEE_RPM`), so the

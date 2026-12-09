@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Mon Nov 16 14:15:48 2026
+ * C/C++ source code generated on : Wed Dec  9 10:49:48 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -145,7 +145,7 @@ void ecu_underg_step(RT_MODEL_ecu_underg_T *const ecu_underg_M, real32_T
             tmp = 65535U;
           }
 
-          if (tmp >= 3000U) {
+          if (tmp >= 4000U) {
             ecu_underg_DW->is_ARMED = ecu_underg_IN_LOW;
 
             /* Outport: '<Root>/raise' */

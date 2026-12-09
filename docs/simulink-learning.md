@@ -67,14 +67,17 @@ things keep that honest:
 | PLANT (light blue) | the engine and generator, the fuel rail, the metering coil, the sensor voltages: simulation only |
 | SCENARIO | ignition, the 20 kW step, the stop switch, and the profiles: battery, coolant temperature, 100 V boost rail, coolant level |
 
-**Do:** double-click **Simulate**. It runs four times and prints 47 checks:
+**Do:** double-click **Simulate**. It runs five times and prints 51 checks:
 
-- run 1: start, 1500 rpm, 20 kW at 8 s, stop switch at 16 s;
-- run 2: battery 9.2 V, the coolant-level switch open, the coolant rising
-  past 100 °C and 104 °C until Protect shuts the set down;
+- run 1: start, 1500 rpm, 20 kW at 8 s, stop switch at 16 s, held: at
+  18.5 s it is the DSM sheet's 970/31, with Protect;
+- run 2: the coolant-level switch open, the coolant rising past 100 °C
+  and 104 °C until Protect shuts the set down;
 - run 3: the metering current reading lost (the set runs on the
   feedforward) and the 100 V boost rail at 110 V (shutdown in 20 ms);
-- run 4: the crank signal lost while running (shutdown at once).
+- run 4: the crank signal lost while running (shutdown at once);
+- run 5: the battery at 9.2 V while running: 158/1 after 5 s, Protect,
+  and the DSE shuts the set down.
 
 Open `model/test/ecu25kva_sim.png`: speed, engine mode, fuel and rail.
 
@@ -94,11 +97,12 @@ shutdown. Open each block as you go.
    through Bosch's NTC table, the 2.49k pull-up and the 100k/160k divider.
 3. **MODEL → `one_ms_task` → `sensors`** (`ecu_sensors`) — volts back to
    °C; a range fault if the input is open or shorted.
-4. **`diag`** (`ecu_diag`) — 14 conditions. Number 13 is "coolant over
+4. **`diag`** (`ecu_diag`) — 18 conditions. Number 13 is "coolant over
    104 °C"; number 12 "over 100 °C".
 5. **`deb_clt_stop`** (`ecu_deb`) — the condition must hold 2000 ticks
    before it is a fault, and heals on its own time.
-6. **`protect`** — fault 13 is the Protect lamp.
+6. **`protect`** — `ecu_lamps` lights Protect for fault 13, as for every
+   stop of KOEL's DSM sheet (decisions log §60).
 7. **Top level `DSE_ignition`** — the stand-in for the DSE4522: Protect
    drops the ignition, and the engine-mode chart goes to SHUTDOWN.
 
@@ -285,7 +289,7 @@ commits alongside.
 | `model/study_report.m` | one model's code-generation report, block to C and back |
 | `model/lib/` | `mb` (model building), `mfun` (MATLAB Function blocks), `sfb` (Stateflow) |
 | `model/test/b2b.c`, `run_b2b.sh` | the back-to-back proof |
-| `model/test/sim_ecu25kva.m` | the four closed-loop runs and their 47 checks |
+| `model/test/sim_ecu25kva.m` | the five closed-loop runs and their 51 checks |
 | `firmware/gen/` | the generated C (committed; never edit) |
 | `firmware/core/model_glue.c` | the models behind the firmware's API |
 | `docs/decisions-log.md` §40, §41 | why each part is a model, or is not |

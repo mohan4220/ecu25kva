@@ -138,7 +138,7 @@ fi
 if [ $MATLAB = 1 ]; then
     echo "== Simulink"
     step "generated code is what the models generate" gen_check
-    step "ecu25kva closed loop (47 checks)" simulink
+    step "ecu25kva closed loop (51 checks)" simulink
 fi
 
 echo

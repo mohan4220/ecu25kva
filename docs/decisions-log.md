@@ -3879,6 +3879,90 @@ stays.
 
 ---
 
+## 60. Every stop in the DSM sheet, followed (9 December)
+
+Asked whether the sheet's other red rows should stop the set too, the
+owner: "we have to follow the sheet". So every fault the sheet stops the
+engine on, that this ECU can detect, is now red + Protect; the DSE4522
+shuts the set down on Protect. Thresholds stay the 25 kVA set's own where
+it has one (§35); the delays are the sheet's.
+
+**Now stops (red + Protect):**
+- the sheet's fuel-rack rows, as our rail and metering valve:
+  - the rail sensor (157/3, /4), after the sheet's 0.5 s out of range;
+  - the rail off target (157/7);
+  - the metering valve, open or over current (1347/5, /6);
+- oil before cranking (100/2), after the sheet's 0.5 s. It is now checked
+  only before the first crank (WAIT), as the sheet's pre-crank check: oil
+  still falling after our own stop is not it;
+- the speed sensor (190/8), after the sheet's 4 s.
+
+**New:**
+- **Underspeed stop (190/1):** at or below 1310 rpm (the 25 kVA DSE's own
+  underspeed stop; the sheet's is 1300) for 4 s, armed as the warning
+  is. The warning (190/18) stays, now after the sheet's 4 s.
+- **ECU voltage (158/0, /1):** above 15 V, or below 10 V while running, for
+  5 s. Running only: the sheet's row would stop a long crank (its doubt 2).
+- **The stop switch held 2.5 s (970/31),** until the ignition cycles. The
+  stop itself stays at once (§18).
+
+**Delays now the sheet's:** speed high (190/16) 4 s; everything heals at
+once. Two exceptions, both with evidence:
+- overspeed still trips at once: the sheet's 4 s would only weaken it;
+- 157/7 keeps its 2 s. The sheet's 0.5 s belongs to its rack's "actuator
+  stuck" test. On this rail deviation it stored false faults in 3 of the
+  19 scenarios (tried): scenario 17's 13.5 V run, which must hold, and
+  scenario 14.
+
+**Not followed, and why:**
+- turning before cranking (608/13) needs the start request, which only
+  the DSE has: it cranks;
+- the genset controller's rows (low oil, fuel level, charging, crank
+  attempts, filters): on this set the DSE is that controller and does
+  them.
+
+**Consequences worth knowing:**
+- the 25 kVA DSE's battery-low warning (168/18, 9.5 V) sits under the
+  sheet's 10 V stop: with the battery that low the set stops at 5 s,
+  before the warning's 10 s;
+- a dead metering-current reading (the ISNS_MU amplifier) reads as an
+  open valve coil (1347/5), so it now stops the set. The ECU cannot tell
+  the two apart;
+- a 30 kW overload pulls the engine to about 1190 rpm. The underspeed
+  stop now stops the set (scenario 16), where before only the warning
+  came; the DSE's own 1310 rpm stop would too.
+
+**Where:**
+- the lamps: one table of stops, `core/safety.c` and the lamps model
+  (regenerated);
+- the diagnoses: four new conditions and four new inputs (before
+  cranking, underspeed armed, the stop switch, 970/31's hold). The
+  diagnosis model is regenerated and the whole model wired;
+- the rail sensor's 0.5 s beside the oil's and coolant's 2 s
+  (`core/ecu.c`);
+- `UNDERSPEED_MS` 4000: the underspeed chart regenerated;
+- UDS: 190/1 P0506-01, 158/0 P0563-00, 158/1 P0562-01. 970/31 has no SAE
+  J2012 code and reads P1FFF-1F.
+
+**Tests first:** 43 checks failed on the stubbed interface (the lamps of
+11 codes, the new conditions, the delays, the codes). Then:
+- unit tests on both builds: the rail sensor's 0.5 s, every code's lamp,
+  the underspeed stop, ECU voltage, oil before cranking only, the stop
+  switch held;
+- back-to-back: the 18 conditions and the stops table, 0 mismatches;
+- SIL: scenarios 16-19 now state the sheet's stops (16: 190/1; 17: 157/7;
+  18: 158/1 at 5 s; 19: 1347/5), 19/19 on both builds. Tests that used
+  the rail sensor as a quick fault use sensors that still report at once;
+- Simulink: run 1 checks 970/31 at 18.5 s; run 2 no longer drops the
+  battery; a new run 5 shows 158/1 at 5 s and the DSE's shutdown. 51
+  checks, 47 before. The plot is now drawn light by the script itself
+  (`theme`), not left to the desktop's dark theme.
+
+**Bench:** with our ECU and the DSE, hold the stop switch 3 s, then
+unplug the rail sensor: each time the DSE shows ECU Protect.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

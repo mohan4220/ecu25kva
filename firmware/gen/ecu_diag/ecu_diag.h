@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Mon Nov 23 23:37:38 2026
+ * C/C++ source code generated on : Wed Dec  9 10:48:16 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -55,7 +55,8 @@ extern void ecu_diag_initialize(RT_MODEL_ecu_diag_T *const ecu_diag_M, uint8_T
   *ecu_diag_U_bat_high_act, uint8_T *ecu_diag_U_bat_low_act, real32_T
   *ecu_diag_U_clt_c, uint8_T *ecu_diag_U_clt_ok, uint8_T *ecu_diag_U_clt_low,
   uint8_T *ecu_diag_U_clt_warn_act, uint8_T *ecu_diag_U_clt_stop_act, uint8_T
-  ecu_diag_Y_c[14]);
+  *ecu_diag_U_precrank, uint8_T *ecu_diag_U_spd_armed, uint8_T
+  *ecu_diag_U_stop_sw, uint8_T *ecu_diag_U_estop_act, uint8_T ecu_diag_Y_c[18]);
 extern void ecu_diag_step(RT_MODEL_ecu_diag_T *const ecu_diag_M, uint8_T
   ecu_diag_U_running, uint8_T ecu_diag_U_ign_on, uint8_T ecu_diag_U_stopped,
   real32_T ecu_diag_U_rpm, real32_T ecu_diag_U_v_bat, real32_T
@@ -67,7 +68,8 @@ extern void ecu_diag_step(RT_MODEL_ecu_diag_T *const ecu_diag_M, uint8_T
   uint8_T ecu_diag_U_bat_high_act, uint8_T ecu_diag_U_bat_low_act, real32_T
   ecu_diag_U_clt_c, uint8_T ecu_diag_U_clt_ok, uint8_T ecu_diag_U_clt_low,
   uint8_T ecu_diag_U_clt_warn_act, uint8_T ecu_diag_U_clt_stop_act, uint8_T
-  ecu_diag_Y_c[14]);
+  ecu_diag_U_precrank, uint8_T ecu_diag_U_spd_armed, uint8_T ecu_diag_U_stop_sw,
+  uint8_T ecu_diag_U_estop_act, uint8_T ecu_diag_Y_c[18]);
 
 /*-
  * The generated code includes comments that allow you to trace directly

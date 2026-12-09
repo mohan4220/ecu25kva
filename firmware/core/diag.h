@@ -39,6 +39,11 @@ enum {
     DG_CLT_WARN,        /* 110/16   coolant hot: warning (decisions log 35) */
     DG_CLT_STOP,        /* 110/0    coolant too hot: red + Protect, the DSE shuts down */
     DG_CLT_LEVEL,       /* 111/18   coolant level low (pin 43) */
+    /* KOEL's DSM sheet's stops, taken on 9 Dec 2026 (decisions log 60) */
+    DG_SPD_LOW_STOP,    /* 190/1    underspeed: the stop beside the warning */
+    DG_ECU_V_HIGH,      /* 158/0    ECU voltage high */
+    DG_ECU_V_LOW,       /* 158/1    ECU voltage low while running */
+    DG_ESTOP,           /* 970/31   the stop switch held: until the ignition cycles */
     DG_N
 };
 
@@ -90,6 +95,13 @@ extern const diag_def_t diag_def[DG_N];
 #define DG_CLT_WARN_RET_C 98.0f
 #define DG_CLT_STOP_C 104.0f
 #define DG_CLT_STOP_RET_C 102.0f
+/* KOEL's DSM sheet's stops (decisions log 60). Underspeed at the 25 kVA
+ * set's own figure, its DSE's underspeed stop (the sheet's is 1300 rpm;
+ * decisions log 35); ECU voltage at the sheet's, as the 25 kVA set has no
+ * stop of its own for it. */
+#define DG_SPD_LOW_STOP_RPM 1310.0f  /* at or below, as Eng_Speed_lower_limit */
+#define DG_ECU_V_HIGH_V 15.0f        /* BAT_V_high_lim 15 */
+#define DG_ECU_V_LOW_V 10.0f         /* BAT_V_low_lim 10: running only (the sheet's doubt 2) */
 
 typedef struct {
     uint8_t running;                 /* state RUN */
@@ -112,6 +124,10 @@ typedef struct {
     /* coolant: temperature (pin 33) and the level switch (pin 43) */
     float clt_c;
     uint8_t clt_ok, clt_low, clt_warn_act, clt_stop_act;
+    /* decisions log 60 */
+    uint8_t precrank;                /* state WAIT: before cranking, the sheet's pre-crank */
+    uint8_t spd_armed;               /* armed as the underspeed warning: RUN, the ramp over */
+    uint8_t stop_sw, estop_act;      /* pin 25; 970/31 already active */
 } diag_in_t;
 
 void diag_cond(const diag_in_t *in, uint8_t cond[DG_N]);

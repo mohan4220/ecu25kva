@@ -9,17 +9,23 @@
 #define SPN_POS 636u
 #define SPN_CLT 110u                 /* coolant temperature: 110/0 shuts the set down (log 35) */
 #define SPN_OIL 100u                 /* oil pressure: its sensor's 100/3, /4 shut it down (log 59) */
+/* KOEL's DSM sheet's other stops (decisions log 60) */
+#define SPN_RAIL 157u                /* rail pressure: the sheet's rack position and "stuck" */
+#define SPN_METER 1347u              /* the metering valve: the sheet's rack actuator */
+#define SPN_ECU_V 158u               /* ECU (keyswitch) voltage */
+#define SPN_ESTOP 970u               /* the stop switch, pin 25 */
+#define FMI_ANY 0xFFu                /* in the stops table: every FMI */
 /* J1939 has no SPN for an injector boost rail: the first of the
  * proprietary range (520192-524287). Red, a shutdown. */
 #define SPN_BOOST_RAIL 520192u
 #define FMI_HIGH_SEVERE 0u           /* data valid but above normal, most severe */
 
-/* Underspeed: a warning in DM1 (amber), never a shutdown; the DSE's own
- * under-frequency settings decide. 1350 is 90 % of 1500 and the load-step
- * scenario's own floor. Tuning knobs. */
+/* The underspeed warning in DM1 (amber): 1350 rpm is the 25 kVA DSE's 45 Hz
+ * pre-alarm, 90 % of 1500 (decisions log 35). The stop below it (190/1,
+ * red + Protect) is diag.h's DG_SPD_LOW_STOP_RPM (decisions log 60). */
 #define UNDERSPEED_RPM 1350.0f
 #define UNDERSPEED_CLEAR_RPM 1400.0f
-#define UNDERSPEED_MS 3000
+#define UNDERSPEED_MS 4000           /* the sheet's speed rows: 4 s (decisions log 60) */
 #define UNDERSPEED_CLEAR_MS 1000
 #define FMI_LOW_MODERATE 18u
 
@@ -40,11 +46,11 @@ void faults_set(faults_t *t, uint32_t spn, uint8_t fmi);
 void faults_oc(faults_t *t, uint32_t spn, uint8_t fmi, uint8_t oc);
 void faults_clear(faults_t *t, uint32_t spn, uint8_t fmi);
 /* DM1's lamps for the active faults (j1939.h LAMP_*): red and Protect for
- * a shutdown -- overspeed (190/0), crank position lost (636/any), the boost
- * rail over its limit (520192/0), coolant too hot (110/0), and a failed
- * coolant or oil sensor (110/3, /4, 100/3, /4: KOEL's DSM sheet, decisions
- * log 59); amber for any other. The DSE4522 shuts the set down only on
- * Protect (decisions log 35, 41). With ECU_MODEL: model/ecu_lamps.slx. */
+ * every fault in safety.c's stops table -- KOEL's DSM sheet's red rows as
+ * this ECU detects them (decisions log 59, 60) and its own shutdowns
+ * (overspeed, crank position lost, the boost rail); amber for any other.
+ * The DSE4522 shuts the set down only on Protect (decisions log 35, 41).
+ * With ECU_MODEL: model/ecu_lamps.slx. */
 uint8_t fault_lamps(const faults_t *t);
 
 #endif

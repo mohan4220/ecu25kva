@@ -459,6 +459,7 @@ void diag_cond(const diag_in_t *in, uint8_t cond[DG_N])
                   in->rail_set, in->rail_bar, in->rail_ok,
                   in->oil_kpa, in->oil_ok, in->bat_high_act, in->bat_low_act,
                   in->clt_c, in->clt_ok, in->clt_low, in->clt_warn_act, in->clt_stop_act,
+                  in->precrank, in->spd_armed, in->stop_sw, in->estop_act,
                   cond);
 }
 

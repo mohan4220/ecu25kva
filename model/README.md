@@ -51,7 +51,7 @@ and Embedded Coder licence and run `./verify.sh --matlab` again.
 | Flash (ST-LINK) / (J-Link) | flash `app_model_signed.hex`, the code from these models |
 | Clean project | delete the build folders (the committed `firmware/gen` stays) |
 | Run all checks | `./verify.sh` |
-| Simulate | `sim_ecu25kva`: run it closed loop and check it (47 checks, four runs) |
+| Simulate | `sim_ecu25kva`: run it closed loop and check it (51 checks, five runs) |
 | Select_PCB | prototype STM32G474 (builds) or production S32K148 (no chip layer yet) |
 
 Errors from code generation, the compiler, the image checks or the probe
@@ -197,7 +197,7 @@ adds them.
 | `firmware/sim` unit tests, built with `ECU_MODEL` | every firmware unit test passes on the generated code |
 | SIL scenarios, `ECU_LIB=libecu_model` | the 19 engine scenarios pass on it |
 | `test/run_b2b.sh` | each generated model against its hand-written C, on millions of random inputs. The PI loops, injector law, trip decision, all nine charts, the sensor conversion, the J1939 bytes, both cascade loops, the diagnoses, the metering supervision, the lamps and the crank decoder agree **exactly**; the rail-setpoint and start-of-injection tables within one or two units in the last place (the EGR target table, all zeros until its calibration, exactly) |
-| `test/sim_ecu25kva.m` | the whole model, closed loop, four runs and 47 checks: start, load, stop, the sensor chain, the injection, the J1939 frames; the protection (battery low, coolant level, coolant 100 / 104 °C, Protect, the DSE's shutdown); the metering reading lost and the boost rail at 110 V; the crank signal lost |
+| `test/sim_ecu25kva.m` | the whole model, closed loop, five runs and 51 checks: start, load, stop, the stop switch held (970/31), the sensor chain, the injection, the J1939 frames; the protection (coolant level, coolant 100 / 104 °C, Protect, the DSE's shutdown); the metering reading lost and the boost rail at 110 V; the crank signal lost; the battery at 9.2 V (158/1, the DSE's shutdown) |
 | `firmware/stm32/test_image.py` | the image built from this code is one the bootloader accepts |
 | `test/sweep_models.m`, `test/sweep_sim_diags.m` | a diagnostic sweep, run by hand: every model compiled with strict checks (unconnected ports, overflow, bounds, algebraic loops), and both closed-loop runs with run-time overflow, saturation, bounds and range checking; every warning listed by kind. 7 Dec 2026: every model compiles clean; the runs raise only single-precision rounding notices (off on purpose in the project's settings), on simulation-only blocks: three plant gains, the battery and boost-rail profiles |
 

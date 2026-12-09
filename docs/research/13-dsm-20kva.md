@@ -120,15 +120,23 @@ firmware already did it.
 The sheet's rule (amber: keeps running; red: shuts down) is this
 firmware's too. Every red fault here also lights Protect, the lamp the DSE
 stops the engine on.
-- **Red + Protect:** overspeed (190/0), crank position lost while running
-  (636), the boost rail too high (520192/0), since decisions log §35
-  coolant too hot (110/0), and since §59 a failed coolant or oil sensor
-  (110/3, /4, 100/3, /4), as the sheet has it.
-- **Amber:** everything else, including every other diagnosis taken from
-  the sheet.
-- **The stop switch (pin 25) lights nothing and stores no DTC.** It is an
-  operator stop, latched until an ignition cycle (decisions log §18). The
-  DSE has its own emergency stop input and shows it.
+- **Red + Protect: every row the sheet stops the engine on, as this ECU
+  detects it** (decisions log §59, §60, the owner: "we have to follow the
+  sheet"). These are:
+  - overspeed and underspeed (190/0, 190/1), and the speed sensor (190/8);
+  - coolant too hot and its sensor (110/0, /3, /4);
+  - oil before cranking and its sensor (100/2, /3, /4);
+  - the rail sensor and the rail off target (157/3, /4, /7), and the
+    metering valve (1347/5, /6): the sheet's fuel rack;
+  - ECU voltage (158/0, /1);
+  - the stop switch held (970/31).
+
+  Also this ECU's own: the crank position lost (636) and the boost rail
+  (520192/0).
+- **Amber:** the rest: the EGR rows and the warnings, as the sheet has
+  them, and this ECU's own (coolant level, water in fuel and others).
+- **The stop switch (pin 25)** stops the engine at once and latches until
+  an ignition cycle (decisions log §18). Held 2.5 s, it is also 970/31.
 
 ## What the spreadsheet adds (9 December 2026)
 
@@ -160,15 +168,17 @@ Every other row is "No".
 | The sheet's rows | Sheet | Ours | Why |
 |---|---|---|---|
 | Oil sensor (100/3, /4, 244/8), coolant sensor (110/3, /4, 246/8) | red | **red + Protect since §59** (100/3, /4, 110/3, /4), after the sheet's 2 s | Was amber (§53, Bosch's usual reaction). The owner: "Your sheet stops the engine; ours only warns" |
-| The rack (1210/3, /4, /8, 241/7, 2551/6), as our rail and metering valve (157/3, /4, /7, 1347/5, /6) | red | amber | §24: every diagnosis taken from the sheet is a warning |
-| Oil before cranking (248/13, ours 100/2), speed sensor erratic (190/8) | red | amber | The same |
-| Underspeed (190/1) | red | amber, as 190/18 | The DSE stops on frequency (§35) |
-| ECU voltage (158/0, /1), turning before cranking (608/13) | red | not taken | §24 |
-| Emergency stop (970/31) | red | shuts down, no lamp, no DTC | An operator stop (above) |
+| The rack (1210/3, /4, /8, 241/7, 2551/6), as our rail and metering valve (157/3, /4, /7, 1347/5, /6) | red | **red + Protect since §60**; the rail sensor after the sheet's 0.5 s | Was amber (§24). 157/7 keeps its 2 s: the sheet's 0.5 s belongs to its actuator-stuck test, and on this rail deviation stored false faults in 3 of 19 scenarios |
+| Oil before cranking (248/13, ours 100/2), speed sensor erratic (190/8) | red | **red + Protect since §60**, after the sheet's 0.5 s and 4 s | 100/2 now only before cranking, as the sheet's pre-crank |
+| Underspeed (190/1) | red | **red + Protect since §60**, at or below 1310 rpm (the 25 kVA DSE's own stop), 4 s | The warning (190/18) stays beside it |
+| ECU voltage (158/0, /1) | red | **red + Protect since §60**, 15 / 10 V, 5 s | 158/1 running only (doubt 2 above) |
+| Turning before cranking (608/13) | red | not taken | Needs the start request, which only the DSE has: it cranks |
+| Emergency stop (970/31) | red | **red + Protect since §60**, held 2.5 s, until the ignition cycles | The stop itself is at once (§18) |
 
-The rest agree: the EGR rows amber, overspeed and coolant too hot red,
-and the coolant, speed and battery warnings amber. The rows the DSE keeps
-are its own: low oil, fuel level, charging, crank attempts and filters.
+The rest agree: the EGR rows and the warnings amber; overspeed and coolant
+too hot stops. The rows the DSE keeps are its own, as it is this set's
+controller: low oil, fuel level, charging, crank attempts and filters.
+Overspeed trips at once, sooner than the sheet's 4 s.
 
 ### Cause and remedy
 

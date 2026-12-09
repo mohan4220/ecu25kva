@@ -42,9 +42,12 @@ static rail_t rail;
 static mu_t mu;                      /* metering valve: the current loop */
 static egrp_t egrp;                  /* EGR valve: the position loop */
 static deb_t dg[DG_N];               /* one debounce per diagnosis (diag.h) */
-/* The coolant's and the oil sensor's FMI 3 and 4, in that order: reported
- * only after SENS_STOP_MS more, as they stop the set (decisions log 59) */
-static deb_t sens_stop[4];
+/* Each sensor's FMI 3 and 4, in that order: those that stop the set are
+ * reported only after sens_stop_ms more (decisions log 59, 60) */
+static deb_t sens_stop[S_N][2];
+static const uint16_t sens_stop_ms[S_N] = {
+    [S_CLT] = SENS_STOP_MS, [S_OIL] = SENS_STOP_MS, [S_RAIL] = SENS_RAIL_STOP_MS,
+};
 static float egr_i_f;                /* EGR current, filtered over the PWM */
 static faults_t faults;
 static nvm_image img;                /* live: the tick updates it */
@@ -199,8 +202,9 @@ static void reset_all(ecu_io *io)
     spdst_reset();
     for (int i = 0; i < DG_N; i++)
         deb_reset(&dg[i]);
-    for (int i = 0; i < 4; i++)
-        deb_reset(&sens_stop[i]);
+    for (int i = 0; i < S_N; i++)
+        for (int k = 0; k < 2; k++)
+            deb_reset(&sens_stop[i][k]);
     egr_i_f = 0;
     mu_sup_reset(&musup);
     io->egr_duty = 0;
@@ -276,8 +280,9 @@ static void trip(ecu_io *io, int why)
 static void check(ecu_io *io, float rpm)
 {
     int why = safety_check(rpm, crank_fault(&crank), io->ignition, io->state == ECU_RUN);
-    /* pin 25: an operator stop, not a fault -- no DTC, no red lamp, and
-     * like the ignition it latches until a real ignition cycle */
+    /* pin 25: an operator stop, at once, and like the ignition it latches
+     * until a real ignition cycle. Held 2.5 s it is also the DSM sheet's
+     * 970/31, red + Protect (diag; decisions log 60) */
     if (why == TRIP_NONE && io->stop_sw)
         why = TRIP_STOP;
     if (why != TRIP_NONE && !((why == TRIP_IGN || why == TRIP_STOP) && io->state == ECU_SHUTDOWN))
@@ -355,11 +360,18 @@ static void main_relay(ecu_io *io)
         save_req = 1;
 }
 
-/* Armed in RUN once the setpoint ramp from the start has finished. A
- * warning only: the engine keeps governing (spec: the DSE decides). */
+/* Underspeed is watched once running and the setpoint's ramp from the
+ * start is over: the warning (190/18, here, amber) and the stop (190/1,
+ * diag, red + Protect; decisions log 60). The engine keeps governing
+ * either way: the DSE stops the set on Protect. */
+static uint8_t underspeed_armed(const ecu_io *io)
+{
+    return io->state == ECU_RUN && gov.set >= gov_setpoint(gov.fuel, io->droop_sw) - 1.0f;
+}
+
 static void underspeed(ecu_io *io, float rpm)
 {
-    uint8_t armed = io->state == ECU_RUN && gov.set >= gov_setpoint(gov.fuel, io->droop_sw) - 1.0f;
+    uint8_t armed = underspeed_armed(io);
     uint8_t raise, drop;
     underg_step(rpm, armed, &raise, &drop);
     if (raise)
@@ -413,18 +425,18 @@ void ecu_cam_edge(ecu_io *io, uint32_t t_us)
         crank_cam(&crank, t_us);
 }
 
-/* Each sensor's range fault as a DTC. The coolant's and the oil sensor's
- * stop the set (red + Protect, fault_lamps), so as in KOEL's DSM sheet
- * they are reported only after 2 s out of range in all, and dropped at
- * once when the reading is back (decisions log 59). */
+/* Each sensor's range fault as a DTC. The coolant's, the oil's and the
+ * rail's stop the set (red + Protect, fault_lamps), so as in KOEL's DSM
+ * sheet they are reported only after 2 s (coolant, oil) or 0.5 s (rail)
+ * out of range in all, and dropped at once when the reading is back
+ * (decisions log 59, 60). */
 static void mirror_sensor_faults(ecu_io *io)
 {
     for (int i = 0; i < S_N; i++) {
         uint8_t rep = sens.fmi[i];          /* the FMI reported, 0 = none */
-        if (i == S_CLT || i == S_OIL) {
-            deb_t *d = &sens_stop[i == S_OIL ? 2 : 0];
-            uint8_t hi = deb_step(&d[0], rep == 3, SENS_STOP_MS, 0);
-            uint8_t lo = deb_step(&d[1], rep == 4, SENS_STOP_MS, 0);
+        if (sens_stop_ms[i]) {
+            uint8_t hi = deb_step(&sens_stop[i][0], rep == 3, sens_stop_ms[i], 0);
+            uint8_t lo = deb_step(&sens_stop[i][1], rep == 4, sens_stop_ms[i], 0);
             rep = hi ? 3 : lo ? 4 : 0;
         }
         for (uint8_t fmi = 3; fmi <= 4; fmi++)
@@ -458,6 +470,8 @@ static void diagnose(ecu_io *io, float rail_set)
         .bat_high_act = dg[DG_BAT_HIGH].act, .bat_low_act = dg[DG_BAT_LOW].act,
         .clt_c = sens.val[S_CLT], .clt_ok = !sens.fmi[S_CLT], .clt_low = io->clt_low,
         .clt_warn_act = dg[DG_CLT_WARN].act, .clt_stop_act = dg[DG_CLT_STOP].act,
+        .precrank = io->state == ECU_WAIT, .spd_armed = underspeed_armed(io),
+        .stop_sw = io->stop_sw, .estop_act = dg[DG_ESTOP].act,
     };
     uint8_t c[DG_N];
     diag_cond(&in, c);

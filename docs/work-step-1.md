@@ -50,11 +50,13 @@ There are three loops, one inside the other.
  t = 20 s  simulation ends (engine coasting below 300 rpm)
 ```
 
-`model/test/sim_ecu25kva.m` also runs three more: a 25 s run for the
-protection (low battery, coolant level, overheating, Protect, the DSE
-dropping the ignition); a run with the metering current reading lost and
-the 100 V boost rail at 110 V; and a run with the crank signal lost. It
-checks 47 results across the four.
+`model/test/sim_ecu25kva.m` also runs four more: a 25 s run for the
+protection (coolant level, overheating, Protect, the DSE dropping the
+ignition); a run with the metering current reading lost and the 100 V
+boost rail at 110 V; a run with the crank signal lost; and a run with the
+battery at 9.2 V (ECU voltage low, Protect). It checks 51 results across
+the five. (Since decisions log §60, the stop switch held from 16 s is
+also the DSM sheet's 970/31 at 18.5 s, with Protect.)
 
 **The battery.** It is a 12 V battery. Measured:
 
@@ -126,7 +128,7 @@ on pin 04 and uses that.
    |
  relay (ecu_relay)                         main relay, after-run
    |
- diagnosis (ecu_diag -> 14 x ecu_deb)      faults set and healed
+ diagnosis (ecu_diag -> 18 x ecu_deb)      faults set and healed
    |
  lamps (ecu_lamps)                         amber / red / Protect
 ```

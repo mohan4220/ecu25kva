@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Wed Dec  9 07:51:55 2026
+ * C/C++ source code generated on : Wed Dec  9 10:49:20 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -27,8 +27,16 @@ void ecu_lamps_step(RT_MODEL_ecu_lamps_T *const ecu_lamps_M, uint32_T
                     ecu_lamps_U_n, uint8_T *ecu_lamps_Y_lamps)
 {
   int32_T i;
+  int32_T k;
   int32_T last;
   uint32_T spn;
+  uint8_T c;
+  boolean_T stop;
+  static const uint32_T b[18] = { 190U, 190U, 190U, 636U, 520192U, 110U, 110U,
+    110U, 100U, 100U, 100U, 157U, 157U, 157U, 1347U, 158U, 158U, 970U };
+
+  static const uint8_T c_0[18] = { 0U, 1U, 8U, MAX_uint8_T, 0U, 0U, 3U, 4U, 2U,
+    3U, 4U, 3U, 4U, 7U, MAX_uint8_T, 0U, 1U, 31U };
 
   /* MATLAB Function: '<Root>/lamps_of' incorporates:
    *  Inport: '<Root>/fmi'
@@ -43,29 +51,21 @@ void ecu_lamps_step(RT_MODEL_ecu_lamps_T *const ecu_lamps_M, uint32_T
   }
 
   for (i = 0; i < last; i++) {
+    stop = false;
     spn = ecu_lamps_U_spn[i];
-    if ((spn == 190U) && (ecu_lamps_U_fmi[i] == 0)) {
-      *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-    } else if (spn == 636U) {
-      *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-    } else if ((spn == 520192U) && (ecu_lamps_U_fmi[i] == 0)) {
-      *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-    } else if ((spn == 110U) && (ecu_lamps_U_fmi[i] == 0)) {
-      *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-    } else if ((spn == 110U) || (spn == 100U)) {
-      switch (ecu_lamps_U_fmi[i]) {
-       case 3U:
-        *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-        break;
-
-       case 4U:
-        *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-        break;
-
-       default:
-        *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 4);
-        break;
+    for (k = 0; k < 18; k++) {
+      if (spn == b[k]) {
+        c = c_0[k];
+        if (c == 255) {
+          stop = true;
+        } else {
+          stop = ((ecu_lamps_U_fmi[i] == c) || stop);
+        }
       }
+    }
+
+    if (stop) {
+      *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
     } else {
       *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 4);
     }

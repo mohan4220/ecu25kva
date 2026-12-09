@@ -492,7 +492,12 @@ def lost_tooth():
     return c
 
 def overload():
-    c = Checks("16 overload 30 kW: underspeed warning, engine keeps running")
+    """30 kW, beyond what the engine can give: the speed sags. The
+    underspeed warning (190/18) first, amber; then, at or below 1310 rpm
+    for the DSM sheet's 4 s, the underspeed stop (190/1, red + Protect;
+    decisions log 60), on which the DSE stops the set. Our ECU itself
+    does not."""
+    c = Checks("16 overload 30 kW: underspeed warning, then the underspeed stop (190/1)")
     sim = Sim().start(8.0)
     sim.eng.load_kw = 30                # beyond the 45 mg fuel limit at 1350 rpm
     sim.run(20.0)
@@ -505,7 +510,11 @@ def overload():
         if got:
             lamp = next(d for t, p, d in sim.can if p == DM1 and t == got)[0]
             c.that("amber lamp only, not Protect", hex(lamp), 0, ok=lamp == 0x04)
-    c.that("never shut down", "ok" if sim.trip() is None else "tripped", 0,
+    low = min(r for t, r, *_ in sim.trace if t >= 9 * S)
+    c.that("lowest speed: under the 1310 rpm underspeed stop, rpm", low, 1310, tol=None, ok=low <= 1310)
+    c.that("underspeed stop (190/1) stored: the DSE stops the set on Protect",
+           "stored" if (190, 1) in sim.stored() else "none", 0, ok=(190, 1) in sim.stored())
+    c.that("the ECU itself does not stop it", "ok" if sim.trip() is None else "tripped", 0,
            ok=sim.trip() is None and sim.io.state == RUN)
     return c
 
@@ -517,7 +526,8 @@ def hot_coil():
     at no load (the valve nearly shut) and at 20 kW. On 11 V (charging
     lost) the coil cannot reach the 1.8 A that closes the valve (11 / 6.91
     = 1.59 A): at no load the rail runs high, and that is what 157/7 is
-    for -- amber, the engine keeps running."""
+    for -- red + Protect since decisions log 60 (the DSM sheet's governing
+    actuator stuck), so the DSE stops the set; our ECU itself does not."""
     c = Checks("17 metering valve: 5 ohm coil hot (6.9 ohm): rail holds on 13.5 V; on 11 V, 157/7")
     sim = Sim()
     sim.eng.r_coil, sim.eng.vbat = 6.91, 13.5
@@ -548,18 +558,24 @@ def hot_coil():
     c.that("evidence, 11 V no load: the rail runs high, fraction", worst11, 0.05, tol=None,
            ok=worst11 > 0.05)
     c.that("  ... the coil at its ceiling, A", sim.eng.i_mu, 11.0 / 6.91, tol=0.05)
-    c.that("  ... rail deviation stored (157/7), amber", "stored" if (157, 7) in sim.stored() else "none", 0,
+    c.that("  ... rail deviation stored (157/7)", "stored" if (157, 7) in sim.stored() else "none", 0,
            ok=(157, 7) in sim.stored())
-    c.that("  ... and the engine keeps running", sim.io.state, RUN, tol=None,
+    got = next((t for t, d in sim.dm1_after(0) if (157, 7) in d), None)
+    lamp = next((d for t, p, d in sim.can if p == DM1 and t == got), [0])[0]
+    c.that("  ... red + Protect: the DSE stops the set", hex(lamp), 0, ok=lamp == 0x11)
+    c.that("  ... the ECU itself does not stop it", sim.io.state, RUN, tol=None,
            ok=sim.trip() is None and sim.io.state == RUN)
     return c
 
 
 def diagnoses():
-    """The 20 kVA DSM sheet's diagnoses on this engine (decisions log 24):
-    an EGR valve that reads half open while the bridge coasts, then a
-    battery that stops charging. Both amber; the engine never stops."""
-    c = Checks("18 diagnoses: EGR stuck open, then battery low -- amber, keeps running")
+    """The 20 kVA DSM sheet's diagnoses on this engine (decisions log 24,
+    60): an EGR valve that reads half open while the bridge coasts (amber),
+    then a battery that stops charging, at 9.3 V: below 10 V the sheet
+    stops the set after 5 s (158/1, red + Protect), and the 25 kVA DSE's
+    warning (168/18) follows at 10 s. The DSE stops the set; our ECU
+    itself does not."""
+    c = Checks("18 diagnoses: EGR stuck open (amber), then the battery at 9.3 V: 158/1 stops it")
     sim = Sim().start(8.0)
     sim.eng.load_kw = 10                       # a loaded set
     sim.eng.v_override["v_egr"] = 2.5          # 50 % open, the target is shut
@@ -570,16 +586,22 @@ def diagnoses():
     if got:
         lamp = next(d for t, p, d in sim.can if p == DM1 and t == got)[0]
         c.that("amber lamp only, not Protect", hex(lamp), 0, ok=lamp == 0x04)
-    sim.eng.vbat = 9.3                         # charging lost: under the 25 kVA DSE's 9.5 V
+    sim.eng.vbat = 9.3                         # charging lost: under the sheet's 10 V
     sim._volts()
-    sim.run(21.0)                              # its 10 s delay (decisions log 35)
+    t_low = sim.t
+    sim.run(t_low / S + 4.9)
+    early = (158, 1) in sim.stored()
+    sim.run(t_low / S + 5.1)
+    on_time = not early and bool(sim.stored().get((158, 1)))
+    c.that("ECU voltage low (158/1) after the sheet's 5 s", "yes" if on_time else "no", 0, ok=on_time)
+    sim.run(21.0)                              # past the 168/18's 10 s (decisions log 35)
     st = sim.stored()
     c.that("battery low stored and active (168/18)", "yes" if st.get((168, 18)) else "no", 0,
            ok=bool(st.get((168, 18))))
-    extra = sorted(k for k in st if k not in ((2791, 0), (168, 18)))
+    extra = sorted(k for k in st if k not in ((2791, 0), (158, 1), (168, 18)))
     c.that("nothing else stored", " ".join(f"{a}/{b}" for a, b in extra) or "none", 0, ok=not extra)
-    c.that("never shut down", "ok" if sim.trip() is None else "tripped", 0,
-           ok=sim.trip() is None and sim.io.state == RUN)
+    c.that("the ECU itself does not stop it (the DSE does, on Protect)",
+           "ok" if sim.trip() is None else "tripped", 0, ok=sim.trip() is None and sim.io.state == RUN)
     return c
 
 
@@ -588,8 +610,10 @@ def sense_lost():
     """The metering valve's current reading fails on a running engine
     (decisions log 34): the cold 2.5 ohm coil (1.85 ohm) on a charging
     battery, learned while the reading was good, then ISNS_MU reads 0.
-    1347/5 is raised, the loop falls back to feedforward on the LEARNED
-    resistance, and the coil never sees more than the closing current."""
+    1347/5 is raised: red + Protect since decisions log 60 (the DSM sheet's
+    rack actuator), so the DSE stops the set. Until it does, the loop runs
+    on feedforward with the LEARNED resistance, and the coil never sees
+    more than the closing current."""
     c = Checks("19 metering current reading lost: fallback on the learned coil, rail holds")
     sim = Sim()
     sim.eng.r_coil, sim.eng.vbat = 1.85, 14.5
@@ -606,6 +630,9 @@ def sense_lost():
     worst = max(abs(p / ps - 1) for p, ps in xs)
     c.that("open-load raised (1347/5)", "stored" if (1347, 5) in sim.stored() else "none", 0,
            ok=(1347, 5) in sim.stored())
+    got = next((t for t, d in sim.dm1_after(14 * S) if (1347, 5) in d), None)
+    lamp = next((d for t, p, d in sim.can if p == DM1 and t == got), [0])[0]
+    c.that("  ... red + Protect: the DSE stops the set", hex(lamp), 0, ok=lamp == 0x11)
     c.that("coil current never over the 1.8 A that closes the valve", peak, 1.8, tol=None,
            ok=peak <= 1.8 * 1.05, unit="A")
     c.that("20 kW on the fallback: rail worst deviation, fraction", worst, 0.10, ok=worst <= 0.10)

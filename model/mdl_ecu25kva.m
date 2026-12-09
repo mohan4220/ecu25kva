@@ -401,11 +401,11 @@ for i = 1:size(term, 1)
 end
 
 % the diagnoses and the coolant protection, as ecu.c's diagnose(): the
-% 14 conditions of ecu_diag, each debounced and healed by its own ecu_deb
+% 18 conditions of ecu_diag, each debounced and healed by its own ecu_deb
 % on diag.c's times; the active states come back the next tick (the
-% return levels of the battery and coolant). These are the models the
-% flashed code is generated from. Fault 13 (110/0, coolant over 104 degC)
-% is the Protect lamp, on which the DSE shuts the set down.
+% return levels of the battery and coolant, the stop switch's hold).
+% These are the models the flashed code is generated from. ecu_lamps
+% decides which light Protect, on which the DSE shuts the set down.
 ref(T, 'diag', 'ecu_diag');
 mb.b(T, 'fmi_sens', 'simulink/Signal Routing/Demux', 'Outputs', '5');
 mb.l(T, 'sensors/2', 'fmi_sens/1');
@@ -417,8 +417,12 @@ end
 add_block('simulink/Sinks/Terminator', [T '/t_fmi_sens4']); mb.l(T, 'fmi_sens/4', 't_fmi_sens4/1');
 mb.b(T, 'ign_on', 'simulink/Logic and Bit Operations/Compare To Constant', 'const', '0', 'relop', '~=', 'OutDataTypeStr', U8);
 mb.l(T, 'mode_m/1', 'ign_on/1');
-mb.b(T, 'act_z', 'simulink/Discrete/Unit Delay', 'InitialCondition', 'zeros(14,1)', 'SampleTime', '-1');
-mb.b(T, 'act_fb', 'simulink/Signal Routing/Demux', 'Outputs', '14');
+mb.b(T, 'is_wait', 'simulink/Logic and Bit Operations/Compare To Constant', 'const', '1', 'relop', '==', 'OutDataTypeStr', U8);
+mb.l(T, 'mode_m/1', 'is_wait/1');                  % WAIT: before cranking, the sheet's pre-crank
+ND = numel(P.dg_names);
+assert(ND == 18, 'mdl_ecu25kva: expected 18 diagnoses');
+mb.b(T, 'act_z', 'simulink/Discrete/Unit Delay', 'InitialCondition', sprintf('zeros(%d,1)', ND), 'SampleTime', '-1');
+mb.b(T, 'act_fb', 'simulink/Signal Routing/Demux', 'Outputs', num2str(ND));
 mb.l(T, 'act_z/1', 'act_fb/1');
 % ecu_diag's inputs, in diag_in_t's order (i_egr: the plant's is steady, so
 % it stands for ecu.c's filtered current; i_mu: always measured here)
@@ -426,17 +430,18 @@ dsrc = {'is_run/1', 'ign_on/1', 'stopped/1', 'rpm/1', 'v_bat/1', ...
         'egrpos/1', 'i_egr/1', 'val_ch/5', 'sens_ok5/1', 'egrg/1', ...
         'mucur/1', 'i_mu/1', 'i_valid/1', 'railset/1', 'val_ch/3', 'sens_ok3/1', ...
         'val_ch/2', 'sens_ok2/1', 'act_fb/10', 'act_fb/11', ...
-        'val_ch/1', 'sens_ok1/1', 'clt_low/1', 'act_fb/12', 'act_fb/13'};
+        'val_ch/1', 'sens_ok1/1', 'clt_low/1', 'act_fb/12', 'act_fb/13', ...
+        'is_wait/1', 'armed_run/1', 'stop_sw/1', 'act_fb/18'};
 for k = 1:numel(dsrc), mb.l(T, dsrc{k}, sprintf('diag/%d', k)); end
 mb.l(T, 'act_fb/4', 'musup/6'); mb.l(T, 'act_fb/5', 'musup/7');   % 1347/5, 1347/6
-for k = [1:3 6:9 14]
+for k = [1:3 6:9 14:17]
     add_block('simulink/Sinks/Terminator', sprintf('%s/t_act%d', T, k));
     mb.l(T, sprintf('act_fb/%d', k), sprintf('t_act%d/1', k));
 end
-mb.b(T, 'cond_ch', 'simulink/Signal Routing/Demux', 'Outputs', '14');
+mb.b(T, 'cond_ch', 'simulink/Signal Routing/Demux', 'Outputs', num2str(ND));
 mb.l(T, 'diag/1', 'cond_ch/1');
-mb.b(T, 'act_mux', 'simulink/Signal Routing/Mux', 'Inputs', '14');
-for k = 1:14
+mb.b(T, 'act_mux', 'simulink/Signal Routing/Mux', 'Inputs', num2str(ND));
+for k = 1:ND
     d = sprintf('deb_%s', lower(strrep(P.dg_names{k}, 'DG_', '')));
     ref(T, d, 'ecu_deb');
     mb.k(T, [d '_ms'], P.dg_deb(k), 'uint16');
@@ -445,7 +450,8 @@ for k = 1:14
     mb.l(T, [d '_ms/1'], [d '/2']); mb.l(T, [d '_heal/1'], [d '/3']);
     mb.l(T, [d '/1'], sprintf('act_mux/%d', k));
 end
-assert(isequal(P.dg_names(10:14), {'DG_BAT_HIGH', 'DG_BAT_LOW', 'DG_CLT_WARN', 'DG_CLT_STOP', 'DG_CLT_LEVEL'}), ...
+assert(isequal(P.dg_names(10:18), {'DG_BAT_HIGH', 'DG_BAT_LOW', 'DG_CLT_WARN', 'DG_CLT_STOP', 'DG_CLT_LEVEL', ...
+                                   'DG_SPD_LOW_STOP', 'DG_ECU_V_HIGH', 'DG_ECU_V_LOW', 'DG_ESTOP'}), ...
     'mdl_ecu25kva: diag.h order changed: the feedback and Protect wiring above assume it');
 mb.l(T, 'act_mux/1', 'act_z/1', 'dg_act/1');
 % the active faults as DM1's table (in the firmware, ecu.c's fault_raise),
@@ -457,12 +463,12 @@ ft = sprintf([ ...
  '%%#codegen\n' ...
  'SPN = uint32(%s); FMI = uint8(%s);\n' ...
  'spn = zeros(%d, 1, ''uint32''); fmi = zeros(%d, 1, ''uint8''); n = uint8(0);\n' ...
- 'for k = int32(1):int32(14)\n' ...
+ 'for k = int32(1):int32(%d)\n' ...
  '    if act(k) ~= 0 && n < uint8(%d)\n' ...
  '        n = n + uint8(1);\n' ...
  '        spn(n) = SPN(k); fmi(n) = FMI(k);\n' ...
  '    end\n' ...
- 'end\n'], mb.num(P.dg_spn), mb.num(P.dg_fmi), P.FAULTS_MAX, P.FAULTS_MAX, P.FAULTS_MAX);
+ 'end\n'], mb.num(P.dg_spn), mb.num(P.dg_fmi), P.FAULTS_MAX, P.FAULTS_MAX, ND, P.FAULTS_MAX);
 mfun(T, 'fault_table', ft, containers.Map({'act', 'spn', 'fmi', 'n'}, {U8, 'uint32', U8, U8}));
 mb.l(T, 'act_mux/1', 'fault_table/1');
 mb.l(T, 'fault_table/1', 'lamps_m/1'); mb.l(T, 'fault_table/2', 'lamps_m/2'); mb.l(T, 'fault_table/3', 'lamps_m/3');

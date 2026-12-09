@@ -51,17 +51,17 @@ for f = {'j1939.h', 'safety.h'}
     end
 end
 % The diagnoses' debounce and healing times: diag.c's table, in diag.h's
-% enum order (the order ecu_diag's 14 conditions come out in).
+% enum order (the order ecu_diag's 18 conditions come out in).
 txt = fileread(fullfile(core, 'diag.h'));
 en = regexp(txt, 'enum\s*\{(.*?)\<DG_N\>', 'tokens', 'once');
 dgn = regexp(en{1}, '\<(DG_[A-Z_]+)\s*,', 'tokens');
 dgn = cellfun(@(c) c{1}, dgn, 'UniformOutput', false);
 txt = fileread(fullfile(core, 'diag.c'));
 tok = regexp(txt, '\[(DG_[A-Z_]+)\]\s*=\s*\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}', 'tokens');
-assert(numel(dgn) == 14 && numel(tok) == 14, 'ecu_params: diag.h/diag.c: expected 14 diagnoses');
+assert(numel(dgn) == 18 && numel(tok) == 18, 'ecu_params: diag.h/diag.c: expected 18 diagnoses');
 P.dg_names = dgn;
-P.dg_deb = zeros(1, 14); P.dg_heal = zeros(1, 14); P.dg_spn = zeros(1, 14); P.dg_fmi = zeros(1, 14);
-for k = 1:14
+P.dg_deb = zeros(1, 18); P.dg_heal = zeros(1, 18); P.dg_spn = zeros(1, 18); P.dg_fmi = zeros(1, 18);
+for k = 1:18
     t = tok{strcmp(cellfun(@(c) c{1}, tok, 'UniformOutput', false), dgn{k})};
     P.dg_spn(k) = str2double(t{2}); P.dg_fmi(k) = str2double(t{3});
     P.dg_deb(k) = str2double(t{4}); P.dg_heal(k) = str2double(t{5});
@@ -85,6 +85,8 @@ need = {'GOV_RPM_SET', 'GOV_DROOP', 'FUEL_MAX_MG', 'FUEL_RATED_MG', 'GOV_KP', ..
         'DG_RAIL_DEV_BAR', 'DG_RAIL_DEV_FRAC', 'DG_SPD_HIGH_RPM', 'DG_OIL_RUN_KPA', 'DG_OIL_STOP_KPA', ...
         'DG_BAT_HIGH_V', 'DG_BAT_HIGH_RET_V', 'DG_BAT_LOW_V', 'DG_BAT_LOW_RET_V', 'DG_BAT_MEASURED_V', ...
         'DG_CLT_WARN_C', 'DG_CLT_WARN_RET_C', 'DG_CLT_STOP_C', 'DG_CLT_STOP_RET_C', ...
+        'DG_SPD_LOW_STOP_RPM', 'DG_ECU_V_HIGH_V', 'DG_ECU_V_LOW_V', ...
+        'SPN_RAIL', 'SPN_METER', 'SPN_ECU_V', 'SPN_ESTOP', 'FMI_ANY', ...
         'MU_R_LO', 'MU_R_HI', 'MU_R_LEARN_A', 'MU_R_ALPHA', 'MU_DISTRUST_MS', ...
         'LAMP_RED', 'LAMP_AMBER', 'LAMP_PROTECT', 'SPN_SPEED', 'SPN_POS', 'SPN_CLT', 'SPN_OIL', ...
         'SPN_BOOST_RAIL', 'FMI_HIGH_SEVERE', 'FAULTS_MAX', ...

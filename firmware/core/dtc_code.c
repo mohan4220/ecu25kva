@@ -37,8 +37,12 @@ static const struct { uint32_t spn; uint8_t fmi; uint16_t p; uint8_t ftb; } map[
     { 190, 16, 0x0219, FMI_FTB },   /* ... the warning below it */
     { 190,  8, 0x0335, FMI_FTB },   /* crankshaft position sensor A circuit: no teeth */
     { 190, 18, 0x0506, FMI_FTB },   /* idle control rpm lower than expected: underspeed */
+    { 190,  1, 0x0506, FMI_FTB },   /* ... the underspeed stop (decisions log 60) */
     { 636,  2, 0x0336, FMI_FTB },   /* crankshaft position sensor A range/performance */
     { 168, 16, 0x0563, FMI_FTB },   /* system voltage high */
+    { 158,  0, 0x0563, FMI_FTB },   /* ... ECU voltage high: the stop (log 60) */
+    { 158,  1, 0x0562, FMI_FTB },   /* system voltage low: ECU voltage, the stop (log 60);
+                                     * Bosch's own byte, 04, stays 168/18's */
     { 1347, 5, 0x0001, FMI_FTB },   /* fuel volume regulator control circuit/open */
     { 1347, 6, 0x0004, FMI_FTB },   /* ... control circuit high: over current */
     { 2791, 0, 0x0404, FMI_FTB },   /* EGR A control circuit range/performance: stuck open */

@@ -44,7 +44,13 @@ check('coolant read through the NTC, 85 degC', abs(at(g('clt_c'), 13) - 85) < 1,
 check('stop switch: SHUTDOWN at 16 s', at(mode, 16.01) == 4, at(mode, 16.01));
 check('fuel cut in SHUTDOWN (mg)', at(fuel, 16.01) == 0, at(fuel, 16.01));
 check('engine coasting down: under 300 rpm by 20 s', at(rpm, 19.9) < 300, at(rpm, 19.9));
-check('after-run not started: the ignition stays on', at(g('afterrun'), 19.9) == 0, at(g('afterrun'), 19.9));
+% the switch stays pressed: held 2.5 s it is the DSM sheet's 970/31, red +
+% Protect (decisions log 60), and the DSE drops the ignition on Protect
+P = ecu_params(); act = g('dg_act');
+t_es = act.Time(find(act.Data(:, 18) ~= 0, 1));
+check('970/31 the stop switch held: 2.5 s after it was pressed (s)', ...
+      ~isempty(t_es) && abs(t_es - (16 + P.dg_deb(18) / 1000)) < 0.005, t_es);
+check('Protect lit with 970/31', at(g('protect'), t_es) == 1, at(g('protect'), t_es));
 check('boost stopped only in SHUTDOWN', at(g('boost_dis'), 12) == 0 && at(g('boost_dis'), 16.01) == 1, ...
       at(g('boost_dis'), 16.01));
 dur = at(g('dur_us'), 13);
@@ -59,9 +65,11 @@ check('metering current = duty x the battery / 3.75 ohm, the measured coil (A)',
       abs(at(g('i_mu'), 13) - at(g('duty'), 13) * at(g('v_bat'), 13) / 3.75) < 0.02, at(g('i_mu'), 13));
 t = at(g('et1_tx'), 13);
 check('J1939 ET1 carries the coolant (degC)', abs(double(t(1)) - 40 - 85) <= 1, double(t(1)) - 40);
-act = g('dg_act');
-check('no diagnosis in a normal start, load and stop (faults seen)', ~any(act.Data(:)), nnz(any(act.Data, 1)));
-check('no lamp lit in a normal run (ecu_lamps)', ~any(g('lamps').Data(:)), double(max(g('lamps').Data(:))));
+check('no other diagnosis in a normal start, load and stop (faults seen)', ...
+      ~any(any(act.Data(:, 1:17))), nnz(any(act.Data(:, 1:17), 1)));
+lm = g('lamps');
+check('no lamp lit in a normal run, before 970/31 (ecu_lamps)', ~any(lm.Data(lm.Time < t_es)), ...
+      double(max(lm.Data(lm.Time < t_es))));
 check('metering coil at 13 s: the plant''s nominal 3.75 ohm, not drifted (ohm)', abs(at(g('mu_r'), 13) - 3.75) < 0.19, at(g('mu_r'), 13));
 ic = at(g('ic1'), 13);
 check('J1939 IC1 carries the charge air, 30 + 0.6 x 20 kW (degC)', abs(double(ic(3)) - 40 - 42) <= 1, double(ic(3)) - 40);
@@ -69,28 +77,26 @@ ef = at(g('eflp1_tx'), 13);
 check('J1939 EFL/P1 byte 8: coolant level OK, 100 % (raw)', ef(8) == 250, double(ef(8)));
 
 % ---- second run: the protection (decisions log 35). No stop switch.
-% Battery 9.2 V from 4 s (running: 168/18 after 10 s); coolant level
-% switch open from 5 s (111/18 after 5 s); coolant 85 degC until 9 s, then
-% up 3.5 degC/s to 106 (110/16 2 s past 100 degC; 110/0 2 s past 104,
-% Protect, and the DSE drops the ignition). Each fault's time is
-% diag.c's, through the generated ecu_diag and ecu_deb.
+% Coolant level switch open from 5 s (111/18 after 5 s); coolant 85 degC
+% until 9 s, then up 3.5 degC/s to 106 (110/16 2 s past 100 degC; 110/0 2
+% s past 104, Protect, and the DSE drops the ignition). Each fault's time
+% is diag.c's, through the generated ecu_diag and ecu_deb. (The battery
+% low warning is not here: under the DSM sheet's 10 V stop, 158/1 stops the
+% set first, the fifth run; decisions log 60.)
 in2 = Simulink.SimulationInput('ecu25kva');
 in2 = in2.setModelParameter('StopTime', '25');
 in2 = in2.setBlockParameter('ecu25kva/stop_sw', 'Time', '1e6');
-in2 = in2.setBlockParameter('ecu25kva/v_bat', 'BreakpointsForDimension1', '[0 1.5 2 4 4.001 100]', ...
-                             'ecu25kva/v_bat', 'Table', '[12 12 14.5 14.5 9.2 9.2]');
 in2 = in2.setBlockParameter('ecu25kva/clt_low', 'Time', '5');
 in2 = in2.setBlockParameter('ecu25kva/r_coil', 'Value', '4.5');   % not the nominal 3.75: it must be learned
 in2 = in2.setBlockParameter('ecu25kva/clt_degc', 'BreakpointsForDimension1', '[0 9 15 100]', ...
                              'ecu25kva/clt_degc', 'Table', '[85 85 106 106]');
 out2 = sim(in2);
 g2 = @(n) out2.get(n);
-act2 = g2('dg_act'); clt2 = g2('clt_c'); mode2 = g2('mode'); P = ecu_params();
+act2 = g2('dg_act'); clt2 = g2('clt_c'); mode2 = g2('mode');
 first = @(k) act2.Time(find(act2.Data(:, k) ~= 0, 1));
 over = @(c) clt2.Time(find(clt2.Data > c, 1));           % the ECU's own reading crosses c
-t_lvl = first(14); t_low = first(11); t_warn = first(12); t_stop = first(13);
+t_lvl = first(14); t_warn = first(12); t_stop = first(13);
 check('111/18 coolant level, 5 s after the switch opens (s)', abs(t_lvl - (5 + P.dg_deb(14) / 1000)) < 0.005, t_lvl);
-check('168/18 battery low, 10 s after 9.2 V while running (s)', abs(t_low - (4 + P.dg_deb(11) / 1000)) < 0.005, t_low);
 check(sprintf('110/16 coolant warning, %g s past %g degC read (s)', P.dg_deb(12) / 1000, P.DG_CLT_WARN_C), ...
       abs(t_warn - (over(P.DG_CLT_WARN_C) + P.dg_deb(12) / 1000)) < 0.005, t_warn);
 check(sprintf('110/0 coolant stop, %g s past %g degC read (s)', P.dg_deb(13) / 1000, P.DG_CLT_STOP_C), ...
@@ -104,7 +110,7 @@ ef2 = at(g2('eflp1_tx'), 7);
 check('J1939 EFL/P1 byte 8: the level switch open, 0 % (raw)', ef2(8) == 0, double(ef2(8)));
 l2 = at(g2('lamps'), t_lvl + 0.01);
 check('amber after the level fault, without Protect (lamps byte)', bitand(l2, P.LAMP_AMBER) ~= 0 && bitand(l2, P.LAMP_PROTECT) == 0, double(l2));
-others = setdiff(1:14, [11 12 13 14]);
+others = setdiff(1:18, [12 13 14]);
 check('no other diagnosis in the protection run (faults seen)', ~any(any(act2.Data(:, others))), nnz(any(act2.Data(:, others), 1)));
 
 % ---- third run: the metering current reading lost from the start (the
@@ -150,7 +156,29 @@ check('crank signal lost while running: SHUTDOWN within 2 ms of RUN (s)', ...
       ~isempty(t_run4) && ~isempty(t_sh4) && t_sh4 - t_run4 <= 0.002, t_sh4 - t_run4);
 check('crank signal lost: no fuel after the shutdown (mg)', ...
       ~isempty(t_sh4) && all(fuel4.Data(fuel4.Time >= t_sh4) == 0), max(double(fuel4.Data(fuel4.Time >= t_sh4))));
+
+% ---- fifth run: the battery at 9.2 V while running (decisions log 60).
+% Below 10 V the DSM sheet stops the set after 5 s (158/1, red + Protect),
+% so the DSE drops the ignition before the 25 kVA DSE's own warning
+% (168/18, 10 s below 9.5 V) can come.
+in5 = Simulink.SimulationInput('ecu25kva');
+in5 = in5.setModelParameter('StopTime', '12');
+in5 = in5.setBlockParameter('ecu25kva/stop_sw', 'Time', '1e6');
+in5 = in5.setBlockParameter('ecu25kva/v_bat', 'BreakpointsForDimension1', '[0 1.5 2 4 4.001 100]', ...
+                             'ecu25kva/v_bat', 'Table', '[12 12 14.5 14.5 9.2 9.2]');
+out5 = sim(in5);
+act5 = out5.get('dg_act'); mode5 = out5.get('mode');
+t_v = act5.Time(find(act5.Data(:, 17) ~= 0, 1));
+check('158/1 ECU voltage low, 5 s after 9.2 V while running (s)', ...
+      ~isempty(t_v) && abs(t_v - (4 + P.dg_deb(17) / 1000)) < 0.005, t_v);
+check('Protect lit with 158/1', at(out5.get('protect'), t_v) == 1, at(out5.get('protect'), t_v));
+t_sh5 = mode5.Time(find(mode5.Time >= t_v & mode5.Data == 4, 1));
+check('the DSE drops the ignition: SHUTDOWN within 5 ms of Protect (s)', ...
+      ~isempty(t_sh5) && t_sh5 - t_v < 0.005, t_sh5 - t_v);
+check('168/18 never came: the stop came first', ~any(act5.Data(:, 11)), double(any(act5.Data(:, 11))));
+
 f = figure('Visible', 'off', 'Position', [0 0 1000 800]);
+theme(f, 'light');                     % a batch run otherwise takes the desktop's dark theme
 subplot(4, 1, 1); plot(rpm.Time, rpm.Data); ylabel('rpm'); grid on;
 title('ecu25kva: start, 20 kW at 8 s, stop switch at 16 s');
 subplot(4, 1, 2); stairs(mode.Time, double(mode.Data)); ylabel('mode'); yticks(0:4);
