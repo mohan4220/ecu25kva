@@ -1,12 +1,14 @@
 /* Engine-side fault diagnosis (decisions log 24).
  *
- * Taken from the 20 kVA set's DSM sheet (docs/research/dsm-20kva.md) and
- * adapted to this set: the 20 kVA engine has a fuel rack, this one a
+ * Taken from the 20 kVA set's DSM sheet (docs/research/13-dsm-20kva.md)
+ * and adapted to this set: the 20 kVA engine has a fuel rack, this one a
  * common rail, so its rack faults become the metering valve's and the
  * rail's. Standard J1939 codes throughout, so the DSE4522 shows the right
- * text. Everything here is AMBER: a warning, the engine keeps running;
- * the shutdowns stay where they were (overspeed, sync, boost, stop) and
- * the DSE keeps oil, coolant, fuel level, charging and crank attempts.
+ * text. Everything here is AMBER: a warning, the engine keeps running.
+ * The one exception is coolant too hot (110/0), red + Protect: the 25 kVA
+ * set's DSE never acts on coolant, so the ECU protects it (decisions log
+ * 35). The other shutdowns stay where they were (overspeed, sync, boost,
+ * stop), and the DSE keeps oil, fuel level, charging and crank attempts.
  *
  * Every number below is FROM THE 20 KVA SHEET OR CHOSEN HERE, not yet
  * confirmed on the 25 kVA engine: calibration, to be checked on the bench.

@@ -3760,6 +3760,53 @@ is there (bring-up step 3).
 
 ---
 
+## 58. The DSM sheet again: its emission and fault-action columns (9 December)
+
+The owner sent the DSM sheet again: "Hope this helps for understanding
+Our Design". It is the 18 November file (§24). Its spreadsheet has the
+same 51 rows, and two columns the PDF does not print: Cause and Remedy.
+The PDF prints two more, Emission Related? and Fault Action, on pages
+without row labels. They are now matched to their rows
+(`docs/research/13-dsm-20kva.md`, at the end).
+
+**Nothing in the firmware changes.** What the comparison found:
+- **Emission related: the 11 EGR rows, each amber, as ours are.**
+  - Our DM1 never lights the MIL, the lamp J1939-73 keeps for
+    emission-related codes.
+  - Whether Bosch's does is not known: no DM1 from the old ECU has been
+    recorded.
+  - The 25 kVA set's DSE treats Malfunction as a warning, like Amber, so
+    on the set it changes nothing.
+  - **To check with the old ECU:** unplug the EGR valve and read DM1's
+    lamp byte. If the MIL is lit, ours lights it for our six EGR codes.
+- **KOEL's sheet stops the engine on a failed oil or coolant sensor; ours
+  only warns (§53).**
+  - §53 followed Bosch's usual reaction without this column in view.
+  - It stands, because the rule is "follow only Bosch", and the sheet is
+    for a different controller, one that does all its protecting itself.
+  - But the column is KOEL's one statement of its intent.
+  - The check with the old ECU now names the oil sensor too: §53 covers
+    both sensors, but its step named only coolant.
+  - If the old ECU stops on either, ours makes that fault red + Protect.
+- **The other differences were already decided:**
+  - the rack faults, as our rail and metering valve, are amber (§24);
+  - oil before cranking and the erratic speed sensor are amber (§24);
+  - underspeed is a warning (§35);
+  - there are no ECU-voltage stops (§24);
+  - the stop switch is an operator stop, with no lamp and no DTC (§18).
+- **Cause and remedy:** service texts, unused. Two EGR ones do not fit
+  their rows (the note's doubt 10).
+
+**Corrected (documents only):**
+- `core/diag.h`'s header still said the DSE keeps coolant. That has been
+  untrue since §35, which made coolant too hot red + Protect.
+- `core/diag.h` also pointed to `docs/research/dsm-20kva.md`, which does
+  not exist: the note is `13-dsm-20kva.md`.
+- The note's lamp paragraph called the stop switch a red shutdown. It has
+  had no lamp since §18.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

@@ -1,7 +1,8 @@
 # 13. The 20 kVA set's DSM sheet: its fault diagnoses, and what this ECU took
 
 **Source:** the owner's "DSM Sheet.pdf" (18 November 2026), the fault-diagnosis
-table of the 20 kVA genset's controller. Each row gives a fault's code
+table of the 20 kVA genset's controller. Its spreadsheet, `DSM Sheet.xlsx`,
+adds a cause and a remedy for each row (9 December, at the end of this note). Each row gives a fault's code
 (J1939 SPN and FMI), how it is detected, its debounce and healing times, and
 what the lamp does.
 
@@ -110,10 +111,68 @@ firmware already did it.
    healing one.
 9. **The debounce counts have no loop time.** They are read here as a 10 ms
    loop.
+10. **Cause and remedy, in the spreadsheet only (below):** 2791/6 (over
+    current) carries a supply-voltage-high text, and 2791/22 (current
+    limited) an open-wiring one.
 
 ## Lamps
 
-The sheet's rule (amber: keeps running; red: shuts down) matches this
-firmware. Every diagnosis taken from the sheet is **amber** here. The red
-shutdowns stay overspeed, crank sync, boost rail and the stop switch, and the
-DSE stops the engine on Protect.
+The sheet's rule (amber: keeps running; red: shuts down) is this
+firmware's too. Every red fault here also lights Protect, the lamp the DSE
+stops the engine on.
+- **Red + Protect:** overspeed (190/0), crank position lost while running
+  (636), the boost rail too high (520192/0), and since decisions log §35
+  coolant too hot (110/0).
+- **Amber:** everything else, including every other diagnosis taken from
+  the sheet.
+- **The stop switch (pin 25) lights nothing and stores no DTC.** It is an
+  operator stop, latched until an ignition cycle (decisions log §18). The
+  DSE has its own emergency stop input and shows it.
+
+## What the spreadsheet adds (9 December 2026)
+
+The owner sent the sheet again: "Hope this helps for understanding Our
+Design". The PDF is the 18 November file. Its source, `DSM Sheet.xlsx`, has
+the same 51 rows, conditions and delays, plus two columns the PDF does not
+print: **Cause** and **Remedy**. Two columns the PDF does print, on pages
+with no row labels, are now matched to their rows: **Emission Related?**
+and **Fault Action**.
+
+### Emission related: the 11 EGR rows, and nothing else
+
+Every EGR row is "Yes": 2791/0, 1, 2, 5, 6, 14, 17, 22 and 31, and
+2802/3 and 4. Each is amber ("Amber Lamp Glows. Engine continues to run").
+Every other row is "No".
+- **Ours:** the EGR faults are amber, as the sheet says. Our DM1 never
+  lights the MIL, the lamp J1939-73 §5.7.1 keeps for emission-related
+  codes.
+- **Whether Bosch lights it is not known:** no DM1 from the old ECU has
+  been recorded. The 25 kVA set's DSE treats Malfunction as a warning, as
+  it treats Amber, so either way the engine runs.
+- **To check:** with the old ECU running, unplug the EGR valve and record
+  DM1's lamp byte (the MIL is bits 8-7). If Bosch lights the MIL, ours
+  should do the same for our six EGR codes: 27/3, 27/4 and 2791/0, /5, /6
+  and /7.
+
+### Fault action: where ours differs
+
+| The sheet's rows | Sheet | Ours | Why |
+|---|---|---|---|
+| Oil sensor (100/3, /4, 244/8), coolant sensor (110/3, /4, 246/8) | red | amber: 100/3, /4, 110/3, /4 | Decisions log §53: Bosch's usual reaction is a substitute value and a lamp. To be checked with the old ECU. **The sheet is KOEL's one statement of its own rule: the controller that protects stops the engine when it loses that sensor** |
+| The rack (1210/3, /4, /8, 241/7, 2551/6), as our rail and metering valve (157/3, /4, /7, 1347/5, /6) | red | amber | §24: every diagnosis taken from the sheet is a warning |
+| Oil before cranking (248/13, ours 100/2), speed sensor erratic (190/8) | red | amber | The same |
+| Underspeed (190/1) | red | amber, as 190/18 | The DSE stops on frequency (§35) |
+| ECU voltage (158/0, /1), turning before cranking (608/13) | red | not taken | §24 |
+| Emergency stop (970/31) | red | shuts down, no lamp, no DTC | An operator stop (above) |
+
+The rest agree: the EGR rows amber, overspeed and coolant too hot red,
+and the coolant, speed and battery warnings amber. The rows the DSE keeps
+are its own: low oil, fuel level, charging, crank attempts and filters.
+
+### Cause and remedy
+
+These are service texts for a technician, one per row. For 2791/31:
+"EGR valve position at near zero position. Inspect the EGR valve for
+sticking, carbon buildup or mechanical damage." The firmware and our tool
+do not use them. In the EGR block, two do not fit their rows (doubt 10
+above).
