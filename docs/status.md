@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 9 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–58).
+here"); every change since September is in `docs/decisions-log.md` (§1–59).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 538 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 539 pages (Work Step 1 added 25 Nov) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1031,7 +1031,7 @@ minutes):
 Before this check's own commit, the repository was clean and the same as
 GitHub.
 
-**Since 23 November** (decisions log §40–58):
+**Since 23 November** (decisions log §40–59):
 - **The flashed build is generated from the models** (§40–43, §54). There
   are 27 component models, each bit-exact against its hand-written twin
   (b2b). `verify.sh --matlab` regenerates them all and compares the C
@@ -1049,17 +1049,16 @@ GitHub.
 - **The PCB against the code** (§55): every input, output, edge and
   injector agrees; `prototype/check_io.py` checks 46 of them on every
   `verify.sh`.
-- **Decision recorded** (§53): a failed coolant or oil sensor while
-  running stays an amber warning (Bosch), to be checked against the old
-  ECU.
+- **A failed coolant or oil sensor stops the set** (§59, replacing §53's
+  warning): red + Protect after 2 s out of range, as in KOEL's DSM sheet;
+  the DSE shuts down on Protect.
 - **KOEL's tester** (§57): it can read and clear our faults (UDS 0x19,
   0x14) and read the software identification (F181), as the old ECU
   answers them. Our tool does the same (`faults`, `clear-faults`).
-- **The DSM sheet's emission and fault-action columns** (§58): nothing
-  changes in the firmware. The EGR faults are the emission-related ones,
-  amber as ours. Whether Bosch also lights the MIL is to be read from the
-  old ECU. KOEL's sheet stops on a failed oil or coolant sensor where ours
-  warns (§53); the old ECU decides.
+- **The DSM sheet's emission and fault-action columns** (§58): the EGR
+  faults are the emission-related ones, amber as ours. Whether Bosch also
+  lights the MIL is to be read from the old ECU. The sheet's stop on a
+  failed oil or coolant sensor is now ours (§59).
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
@@ -1073,10 +1072,10 @@ GitHub.
     (§55);
   - the boost rail's dip, its refill and `rail_low` (§48);
   - the injector coil's resistance and hold currents (§38, §44).
-- **With the DSE:** the link and the data it shows (U4).
+- **With the DSE:** the link and the data it shows (U4). Unplug the
+  coolant sensor, then the oil sensor: after 2 s the DSE shows ECU Protect
+  and stops the set (§59).
 - **With the old ECU running:**
-  - unplug the coolant sensor, then the oil pressure sensor, and note what
-    the ECU does and what the DSE shows (§53, §58);
   - unplug the EGR valve and read DM1's lamp byte: is the MIL lit (§58)?
   - then iKonnect against our ECU.
 

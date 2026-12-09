@@ -61,8 +61,9 @@ def test_faults():
     assert rc == 0 and "cleared" in out, out
     rc, out = run(u, "faults")
     assert rc == 0 and "no faults" in out, out
-    u.app.io.v_clt = 4.95                       # the coolant sensor open: 110/3
-    u.run(200)
+    u.app.io.v_oil = 0.5                        # at rest: no oil pressure (else 100/2)
+    u.app.io.v_clt = 4.95                       # the coolant sensor open: 110/3 after 2 s
+    u.run(2200)
     rc, out = run(u, "faults")
     assert rc == 0 and "P0118-03" in out and "failing now" in out and "lamp" in out, out
     u.app.io.v_clt = 2.5                        # healed: stored, no longer failing

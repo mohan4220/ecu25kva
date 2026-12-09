@@ -472,6 +472,12 @@ static void ticks(ecu_io *io, int n, int drain)
     }
 }
 
+/* A failed oil or coolant sensor stops the set, so, as in KOEL's DSM sheet,
+ * its fault is reported 2 s after the reading leaves its range (decisions
+ * log 59); any other sensor's after SENS_FAULT_MS. A wait for either: */
+#define SENS_STOP_TOTAL_MS 2000
+#define SENS_SET_MS (SENS_STOP_TOTAL_MS + 50)
+
 /* Edges at `rpm`, with 1 ms ticks interleaved when with_ticks. The last
  * DM1's lamp byte seen while spinning is kept in spin_lamps. */
 static uint8_t spin_lamps;
@@ -931,7 +937,7 @@ static void test_uds_read_dtcs_status(void)
 {
     ecu_io io;
     ecu_up(&io);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3 failing */
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);        /* 110/3 failing */
     CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[0] == 0x59 && rsp[2] == 0xAF);
     CHECK(rsp[3] == 0x01 && rsp[4] == 0x18 && rsp[5] == 0x03);   /* P0118, FMI 3 */
     CHECK(rsp[6] == 0xAF);      /* now, this cycle, pending, confirmed, since the clear, lamp */
@@ -941,7 +947,7 @@ static void test_uds_read_dtcs_status(void)
     io.ignition = 0; ticks(&io, IGN_OFF_MS + 100, 1);    /* the cycle ends, never ran */
     io.ignition = 1; ticks(&io, 10, 1);
     CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[6] == 0x28);   /* stored, nothing recent */
-    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* failing again ... */
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);        /* failing again ... */
     io.ignition = 0; ticks(&io, IGN_OFF_MS + 100, 1);    /* ... when the cycle ends */
     io.ignition = 1; ticks(&io, 10, 1);                  /* not yet seen again */
     CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 7 && rsp[6] == 0x2C);   /* carried: pending */
@@ -973,7 +979,7 @@ static void test_uds_clear_dtcs(void)
 {
     ecu_io io;
     ecu_up(&io);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);
     io.v_clt = 2.5f; ticks(&io, 150, 1);                 /* 110/3: stored, healed */
     io.v_egr = 4.95f; ticks(&io, 150, 1);                /* 27/3: still failing */
     CHECK(UDS(&io, 0x19, 0x02, 0xAF) == 11);
@@ -1253,12 +1259,35 @@ static void test_ecu_crank_loss(void)
     CHECK(dm1_lamps == (LAMP_RED | LAMP_PROTECT));
 }
 
-static void test_ecu_sensor_lamp(void)
+/* A failed oil or coolant sensor stops the set, as in KOEL's DSM sheet
+ * (decisions log 59): its DTC 2 s after the reading leaves its range, with
+ * red + Protect, on which the DSE shuts down. A shorter glitch reports
+ * nothing; back in range, the DTC drops at once. Any other sensor's fault
+ * is still a warning, at once. */
+static void test_ecu_oil_clt_sensor_stop(void)
 {
     ecu_io io; ecu_up(&io);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);
-    CHECK(dm1_first_spn(&io, 110));
-    CHECK(dm1_lamps == LAMP_AMBER);           /* a sensor fault is a warning, never Protect */
+    struct { float *v; float bad; uint32_t spn; uint8_t fmi; } k[] = {
+        { &io.v_clt, 4.95f, 110, 3 }, { &io.v_clt, 0.0f, 110, 4 },
+        { &io.v_oil, 4.95f, 100, 3 }, { &io.v_oil, 0.0f, 100, 4 },
+    };
+    for (int i = 0; i < 4; i++) {
+        float good = *k[i].v;
+        *k[i].v = k[i].bad; ticks(&io, SENS_STOP_TOTAL_MS - 500, 1);
+        CHECK(log_dtc_find(ecu_nvm_live(), k[i].spn, k[i].fmi) == NULL);   /* 1.5 s: nothing */
+        *k[i].v = good;     ticks(&io, 150, 1);
+        *k[i].v = k[i].bad; ticks(&io, SENS_STOP_TOTAL_MS - 10, 1);
+        CHECK(!dtc_active(k[i].spn, k[i].fmi));                            /* not yet */
+        ticks(&io, 20, 1);
+        CHECK(dtc_active(k[i].spn, k[i].fmi));
+        CHECK(dm1_first_spn(&io, k[i].spn) && dm1_fmi == k[i].fmi);
+        CHECK(dm1_lamps == (LAMP_RED | LAMP_PROTECT));     /* the DSE shuts down on Protect */
+        CHECK(io.state != ECU_SHUTDOWN);                   /* it stops the set, not us */
+        *k[i].v = good;     ticks(&io, 150, 1);
+        CHECK(!dtc_active(k[i].spn, k[i].fmi) && io.fault_n == 0);         /* back: dropped */
+    }
+    io.v_rail = 4.95f; ticks(&io, 150, 1);                 /* another sensor: at once, a warning */
+    CHECK(dm1_first_spn(&io, 157) && dm1_fmi == 3 && dm1_lamps == LAMP_AMBER);
 }
 
 static void test_ecu_wdg(void)
@@ -1301,13 +1330,17 @@ static void test_ecu_can_overflow(void)
 static void test_ecu_sensor_fault_clears(void)
 {
     ecu_io io; ecu_up(&io);
-    io.v_oil = 0.1f;  ticks(&io, 101, 1);
+    io.v_oil = 0.1f;  ticks(&io, SENS_SET_MS, 1);
     CHECK(io.fault_n == 1);
-    io.v_oil = 2.5f;  ticks(&io, 101, 1);
+    io.v_oil = 0.5f;  ticks(&io, 101, 1);     /* at rest (2.5 V, 500 kPa, would be 100/2) */
     CHECK(io.fault_n == 0);
-    io.v_clt = 4.95f; ticks(&io, 101, 1);
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);
     CHECK(io.fault_n == 1);
     io.v_clt = 2.5f;  ticks(&io, 101, 1);
+    CHECK(io.fault_n == 0);
+    io.v_boost = 4.95f; ticks(&io, 101, 1);              /* any other sensor: at once */
+    CHECK(io.fault_n == 1);
+    io.v_boost = 2.5f;  ticks(&io, 101, 1);
     CHECK(io.fault_n == 0);
 }
 
@@ -1530,7 +1563,7 @@ static void test_ecu_ms_wrap(void)                    /* M2 */
 static void test_ecu_bam_not_split(void)              /* M5 */
 {
     ecu_io io; ecu_up(&io);
-    io.v_clt = 4.95f; io.v_oil = 0.1f; io.v_boost = 4.95f;
+    io.v_rail = 4.95f; io.v_egr = 0.1f; io.v_boost = 4.95f;   /* reported at once */
     ticks(&io, 150, 1);
     CHECK(io.fault_n == 3);
     ticks(&io, 850, 0);                       /* queue full when DM1 (a BAM) is due */
@@ -1926,9 +1959,9 @@ static void test_dm4_layout(void)
 static void test_ecu_dm3_request(void)
 {
     ecu_io io; ecu_up(&io);
-    io.v_oil = 0.1f;  ticks(&io, 150, 1);
-    io.v_oil = 2.5f;  ticks(&io, 150, 1);     /* 100/4 now previously active */
-    io.v_clt = 4.95f; ticks(&io, 150, 1);     /* 110/3 active */
+    io.v_oil = 0.1f;  ticks(&io, SENS_SET_MS, 1);
+    io.v_oil = 0.5f;  ticks(&io, 150, 1);     /* 100/4 now previously active */
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);     /* 110/3 active */
     ecu_can r = { 0x18EAFF01u, 3, { 0xCC, 0xFE, 0x00 } };
     ecu_can_rx(&io, &r);
     CHECK(log_dtc_find(live(), 100, 4) == NULL);
@@ -1939,9 +1972,9 @@ static void test_ecu_dm3_request(void)
 static void test_ecu_dm2_waits_for_bam(void)
 {
     ecu_io io; ecu_up(&io);
-    io.v_oil = 0.1f; io.v_boost = 4.95f; ticks(&io, 150, 1);
-    io.v_oil = 2.5f; io.v_boost = 2.5f;  ticks(&io, 150, 1);   /* two stored: DM2 is a BAM */
-    io.v_clt = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;      /* three active: DM1 is a BAM */
+    io.v_oil = 0.1f; io.v_boost = 4.95f; ticks(&io, SENS_SET_MS, 1);
+    io.v_oil = 0.5f; io.v_boost = 2.5f;  ticks(&io, 150, 1);   /* two stored: DM2 is a BAM */
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;      /* three active: DM1 is a BAM */
     int dm1_cm = -1, dm1_last_dt = -1, dm2_cm = -1, dt_seen = 0, asked = 0;
     for (int i = 0; i < 3000 && dm2_cm < 0; i++) {
         ticks(&io, 1, 0);
@@ -2038,7 +2071,7 @@ static void test_j1939_nack_unsupported(void)          /* J1939-73 5.2.3 */
 static void test_j1939_dm3_acknowledged(void)          /* J1939-73 5.7.3 */
 {
     ecu_io io; ecu_up(&io);
-    io.v_oil = 0.1f; ticks(&io, 150, 1);
+    io.v_oil = 0.1f; ticks(&io, SENS_SET_MS, 1);
     io.v_oil = 0.5f; ticks(&io, 150, 1);                 /* 100/4 now previously active */
     ecu_can a = { 0 }, r = req_pgn(0xFECC, 0);
     ecu_can_rx(&io, &r);
@@ -2069,11 +2102,11 @@ static void test_j1939_requests_answered(void)         /* J1939-73 5.2.3, 5.7.1 
 static void test_j1939_dm2_lamps_now(void)             /* J1939-73 5.7.2 */
 {
     ecu_io io; ecu_up(&io);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3 active: amber */
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);        /* 110/3 active: red + Protect */
     ecu_can d = { 0 }, r = req_pgn(0xFECB, 0);
     ecu_can_rx(&io, &r);
     CHECK(await_id(&io, 0x18FECB00u, 5, &d) > 0);
-    CHECK(d.data[0] == LAMP_AMBER);
+    CHECK(d.data[0] == (LAMP_RED | LAMP_PROTECT));
 }
 
 /* Our address is 0, Engine #1. 234 is the DSE4522's own: its "CAN source
@@ -2208,12 +2241,12 @@ static void test_j1939_dm1_on_change(void)             /* J1939-73 5.7.1 */
 {
     ecu_io io; ecu_up(&io);
     ticks(&io, 1001, 1);                                 /* just past a periodic DM1 */
-    io.v_clt = 4.95f;                                    /* 110/3 after SENS_FAULT_MS */
+    io.v_boost = 4.95f;                                  /* 102/3 after SENS_FAULT_MS */
     int at = 0;
     for (int i = 1; i < 900 && !at; i++) {
         ticks(&io, 1, 0);
         for (int k = 0; k < io.can_n; k++)
-            if (io.can[k].id == 0x18FECA00u && io.can[k].data[2] == 110 && (io.can[k].data[4] & 0x1F) == 3)
+            if (io.can[k].id == 0x18FECA00u && io.can[k].data[2] == 102 && (io.can[k].data[4] & 0x1F) == 3)
                 at = i;
         io.can_n = 0;
     }
@@ -2226,10 +2259,10 @@ static void test_j1939_dm1_change_limited(void)        /* 5.7.1: at most once pe
     ticks(&io, 1001, 1);
     int dm1 = 0;
     for (int i = 1; i <= 990; i++) {                     /* ends before the next periodic DM1 */
-        if (i == 1)   io.v_clt = 4.95f;                  /* 110/3 rises at ~100: a DM1 */
-        if (i == 300) io.v_clt = 2.5f;                   /* and falls at ~400: in its second, none */
-        if (i == 500) io.v_oil = 0.1f;                   /* 100/4 rises at ~600: another DTC, a DM1 */
-        if (i == 650) io.v_clt = 4.95f;                  /* 110/3 again at ~750: none */
+        if (i == 1)   io.v_boost = 4.95f;                /* 102/3 rises at ~100: a DM1 */
+        if (i == 300) io.v_boost = 2.5f;                 /* and falls at ~400: in its second, none */
+        if (i == 500) io.v_bts = 4.95f;                  /* 105/3 rises at ~600: another DTC, a DM1 */
+        if (i == 650) io.v_boost = 4.95f;                /* 102/3 again at ~750: none */
         ticks(&io, 1, 0);
         for (int k = 0; k < io.can_n; k++)
             dm1 += is_dm1(&io.can[k]);
@@ -2241,10 +2274,10 @@ static void test_j1939_dm1_change_limited(void)        /* 5.7.1: at most once pe
 static void test_j1939_oc_key_cycle(void)              /* J1939-73 5.7.1.12 */
 {
     ecu_io io; ecu_up(&io);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* 110/3: the first occurrence */
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);        /* 110/3: the first occurrence */
     ign_cycle(&io);                                      /* the circuit stays open */
     CHECK(io.state == ECU_WAIT);
-    ticks(&io, 150, 1);                                  /* seen again: still the same occurrence */
+    ticks(&io, SENS_SET_MS, 1);                          /* seen again: still the same occurrence */
     const nvm_dtc *d = log_dtc_find(live(), 110, 3);
     CHECK(d && (d->status & DTC_ACTIVE) && d->oc == 1);
 }
@@ -2252,12 +2285,12 @@ static void test_j1939_oc_key_cycle(void)              /* J1939-73 5.7.1.12 */
 static void test_j1939_oc_after_heal(void)             /* 5.7.1.12: healthy, then back: 2, in DM1 too */
 {
     ecu_io io; ecu_up(&io);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);
     io.v_clt = 2.5f;  ticks(&io, 150, 1);                /* seen healthy: previously active */
     io.v_clt = 4.95f;
     ecu_can d = { 0 };
     int got = 0;
-    for (int i = 0; i < 1100 && !got; i++) {
+    for (int i = 0; i < SENS_SET_MS + 1000 && !got; i++) {
         ticks(&io, 1, 0);
         for (int k = 0; k < io.can_n; k++)
             if (io.can[k].id == 0x18FECA00u && io.can[k].data[2] == 110) {
@@ -2279,7 +2312,7 @@ static void test_j1939_oc_power_loss(void)             /* 5.7.1.12: still there 
     log_dtc_set(&na, 110, 3, 1, &z);                     /* active when the power went */
     nvm_seal(&na);
     ecu_nvm_load(&io, &na, NULL, sizeof na);
-    io.v_clt = 4.95f; ticks(&io, 150, 1);                /* still open */
+    io.v_clt = 4.95f; ticks(&io, SENS_SET_MS, 1);        /* still open */
     const nvm_dtc *d = log_dtc_find(live(), 110, 3);
     CHECK(d && d->oc == 1);
 }
@@ -2317,8 +2350,8 @@ static void test_ecu_flapping_sensor_keeps_log(void)   /* I1 */
     ticks(&io, 10, 1);
     uint8_t head0 = live()->ev_head, n0 = live()->ev_n;
     for (int k = 0; k < 66; k++) {            /* a loose connector, 3.3 Hz for 20 s */
-        io.v_oil = 0.1f; ticks(&io, 150, 1);
-        io.v_oil = 2.5f; ticks(&io, 150, 1);
+        io.v_boost = 0.1f; ticks(&io, 150, 1);
+        io.v_boost = 2.5f; ticks(&io, 150, 1);
     }
     for (int k = 0; k < 100; k++) {           /* a bouncing ignition contact */
         io.ignition = 0; ticks(&io, 1, 1);
@@ -2331,9 +2364,9 @@ static void test_ecu_flapping_sensor_keeps_log(void)   /* I1 */
 static void test_ecu_dm1_not_starved(void)            /* I2 */
 {
     ecu_io io; ecu_up(&io);
-    io.v_oil = 0.1f; io.v_boost = 4.95f; ticks(&io, 150, 1);
-    io.v_oil = 2.5f; io.v_boost = 2.5f;  ticks(&io, 150, 1);   /* two stored */
-    io.v_clt = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;      /* three active: DM1 is a BAM */
+    io.v_oil = 0.1f; io.v_boost = 4.95f; ticks(&io, SENS_SET_MS, 1);
+    io.v_oil = 0.5f; io.v_boost = 2.5f;  ticks(&io, 150, 1);   /* two stored */
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;      /* three active: DM1 is a BAM */
     ticks(&io, 200, 1);
     int dm1 = 0;
     for (int i = 0; i < 20000; i++) {
@@ -2364,7 +2397,7 @@ static void test_ecu_wdg_reset_saved(void)            /* I3 */
 static void test_ecu_bam_dt_not_dropped(void)         /* review M2, graded Important */
 {
     ecu_io io; ecu_up(&io);
-    io.v_clt = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;
+    io.v_bts = 4.95f; io.v_egr = 0.1f; io.v_rail = 4.95f;
     ticks(&io, 150, 1);
     while (1) {                               /* to the DM1 TP.CM */
         ticks(&io, 1, 0);
@@ -3021,7 +3054,7 @@ int main(void)
     test_ecu_overspeed_edge();
     test_ecu_ignition();
     test_ecu_crank_loss();
-    test_ecu_sensor_lamp();
+    test_ecu_oil_clt_sensor_stop();
     test_ecu_wdg();
     test_ecu_can_rates();
     test_ecu_can_overflow();

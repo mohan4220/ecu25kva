@@ -20,7 +20,9 @@ uint8_t fault_lamps(const faults_t *t)
         l |= ((t->f[i].spn == SPN_SPEED && t->f[i].fmi == 0)
               || t->f[i].spn == SPN_POS
               || (t->f[i].spn == SPN_BOOST_RAIL && t->f[i].fmi == FMI_HIGH_SEVERE)
-              || (t->f[i].spn == SPN_CLT && t->f[i].fmi == 0))   /* coolant: log 35 */
+              || (t->f[i].spn == SPN_CLT && t->f[i].fmi == 0)    /* coolant: log 35 */
+              || ((t->f[i].spn == SPN_CLT || t->f[i].spn == SPN_OIL)
+                  && (t->f[i].fmi == 3 || t->f[i].fmi == 4)))    /* their sensors: log 59 */
              ? LAMP_RED | LAMP_PROTECT        /* shutdown: the DSE stops only on Protect */
              : LAMP_AMBER;
     return l;

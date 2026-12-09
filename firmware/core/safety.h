@@ -8,6 +8,7 @@
 #define SPN_SPEED 190u
 #define SPN_POS 636u
 #define SPN_CLT 110u                 /* coolant temperature: 110/0 shuts the set down (log 35) */
+#define SPN_OIL 100u                 /* oil pressure: its sensor's 100/3, /4 shut it down (log 59) */
 /* J1939 has no SPN for an injector boost rail: the first of the
  * proprietary range (520192-524287). Red, a shutdown. */
 #define SPN_BOOST_RAIL 520192u
@@ -40,9 +41,10 @@ void faults_oc(faults_t *t, uint32_t spn, uint8_t fmi, uint8_t oc);
 void faults_clear(faults_t *t, uint32_t spn, uint8_t fmi);
 /* DM1's lamps for the active faults (j1939.h LAMP_*): red and Protect for
  * a shutdown -- overspeed (190/0), crank position lost (636/any), the boost
- * rail over its limit (520192/0), coolant too hot (110/0); amber for any
- * other. The DSE4522 shuts the set down only on Protect (decisions log 35,
- * 41). With ECU_MODEL: model/ecu_lamps.slx. */
+ * rail over its limit (520192/0), coolant too hot (110/0), and a failed
+ * coolant or oil sensor (110/3, /4, 100/3, /4: KOEL's DSM sheet, decisions
+ * log 59); amber for any other. The DSE4522 shuts the set down only on
+ * Protect (decisions log 35, 41). With ECU_MODEL: model/ecu_lamps.slx. */
 uint8_t fault_lamps(const faults_t *t);
 
 #endif

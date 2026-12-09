@@ -9,7 +9,7 @@
  *
  * Model version                  : 1.1
  * Simulink Coder version         : 26.1 (R2026a) 20-Nov-2025
- * C/C++ source code generated on : Tue Nov 24 00:46:30 2026
+ * C/C++ source code generated on : Wed Dec  9 07:51:55 2026
  *
  * Target selection: ert.tlc
  * Embedded hardware selection: ARM Compatible->ARM Cortex-M
@@ -50,11 +50,21 @@ void ecu_lamps_step(RT_MODEL_ecu_lamps_T *const ecu_lamps_M, uint32_T
       *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
     } else if ((spn == 520192U) && (ecu_lamps_U_fmi[i] == 0)) {
       *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-    } else if (spn == 110U) {
-      if (ecu_lamps_U_fmi[i] == 0) {
+    } else if ((spn == 110U) && (ecu_lamps_U_fmi[i] == 0)) {
+      *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
+    } else if ((spn == 110U) || (spn == 100U)) {
+      switch (ecu_lamps_U_fmi[i]) {
+       case 3U:
         *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
-      } else {
+        break;
+
+       case 4U:
+        *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 17);
+        break;
+
+       default:
         *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 4);
+        break;
       }
     } else {
       *ecu_lamps_Y_lamps = (uint8_T)(*ecu_lamps_Y_lamps | 4);

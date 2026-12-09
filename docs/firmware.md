@@ -295,7 +295,12 @@ on DM1, so a unit that skipped the line says so on the DSE's screen.
 
 **Range faults:**
 - Out of range for **100 ms** raises a fault: FMI 3 for too high (an open
-  circuit), FMI 4 for too low (a short).
+  circuit), FMI 4 for too low (a short). It is amber, a warning.
+- **The coolant and oil sensors stop the set** (decisions log §59, KOEL's
+  DSM sheet). Their FMI 3 and 4 are reported only after **2 s** out of
+  range in all, with red + Protect, on which the DSE shuts down; a shorter
+  glitch reports nothing, and back in range the code drops at once. Only
+  the code waits: the value is handled as below from 100 ms.
 - **From the first moment out of range, the last good value is held.**
   The 100 ms delay only delays the fault code; it never lets a bad value
   through.
@@ -364,7 +369,7 @@ the address it talks to the ECU from, 44 its J1939-75 instrumentation
 | EFL/P1 | 65263 | 500 ms | Oil pressure |
 | ET1 | 65262 | 1 s | Coolant temperature |
 | IC1 | 65270 | 1 s | Charge-air temperature (pin 79) |
-| DM1 | 65226 | 1 s, and at once on a change | Active faults and lamps: red + Protect = shutdown fault, amber = sensor fault. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both. Each fault's occurrence count is the fault memory's. A change sends DM1 at most once a second per fault; a second change inside that second waits for the next periodic DM1 (J1939-73 §5.7.1) |
+| DM1 | 65226 | 1 s, and at once on a change | Active faults and lamps: red + Protect = shutdown fault (a failed coolant or oil sensor among them, §59), amber = a warning. The DSE shuts down on Protect and treats red as a warning, so a shutdown fault must set both. Each fault's occurrence count is the fault memory's. A change sends DM1 at most once a second per fault; a second change inside that second waits for the next periodic DM1 (J1939-73 §5.7.1) |
 | HOURS | 65253 | 10 s | Engine hours (0.05 h/bit) |
 
 **Sent on request** (a J1939 request addressed to us, 0, or to everyone),
@@ -519,7 +524,7 @@ make -C firmware/sim test                       # 101 unit tests and 7 bootloade
 | 5 | Stuck injector (runaway) | shuts down on the very tooth it first reads > 1650 rpm; no injection after; rail pressure falls |
 | 6 | Crank signal lost | shutdown within 100 ms, crank-sensor fault |
 | 7 | Ignition off | shutdown with no fault code |
-| 8 | Coolant sensor unplugged | fault within 1.2 s; engine keeps running |
+| 8 | Coolant sensor unplugged | 110/3 after 2 s, red + Protect: the DSE stops the set, our ECU does not |
 | 9 | CAN timing and content | every message on time; speed within 0.5 % |
 | 10 | Rail pressure | within 5 % of the setpoint for the fuel delivered |
 | 11 | Watchdog | pulses every 10 ms, right to the end of the run |

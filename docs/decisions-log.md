@@ -3807,6 +3807,78 @@ without row labels. They are now matched to their rows
 
 ---
 
+## 59. A failed oil or coolant sensor stops the set (9 December)
+
+The owner, on §58's finding: "Your sheet stops the engine; ours only
+warns". Read as: do as KOEL's sheet does. It replaces §53's decision, a
+warning following Bosch's usual reaction.
+
+**What changed:**
+- **Lamps:** 110/3, 110/4, 100/3 and 100/4 now light red + Protect, as
+  coolant too hot (110/0) does. The DSE4522 shuts the set down on Protect
+  (its ECU Protect alarm is set to Shutdown). Our ECU does not stop the
+  engine itself, as with 110/0.
+- **Timing, the sheet's:**
+  - the code comes 2 s after the reading leaves its range (the sheet's
+    `actLOP_*` and `actECT_*` counts, 2 s);
+  - it drops as soon as the reading is back ("immediately once the fault
+    conditions are cleared");
+  - a shorter glitch reports nothing, so a loose connector on a running
+    engine stops the set only if it stays open for 2 s.
+- **Only the code waits.** The sensor still flags itself after 100 ms:
+  - its default takes over then;
+  - the DSE sees "error" for the value;
+  - a shorted coolant sensor never reads as an overheat (110/0 needs a
+    good sensor).
+- Every other sensor's fault stays amber, at 100 ms.
+
+**Where:**
+- The lamp rule is in the lamps model (`model/mdl_ecu_lamps.m`,
+  regenerated into `firmware/gen/ecu_lamps`) and its hand-written twin
+  (`core/safety.c`).
+- The 2 s is four more instances of the debounce chart (`ecu_deb`) in
+  `core/ecu.c`, wired as the diagnoses' are (`SENS_STOP_MS`,
+  `core/sensors.h`).
+- The whole model's fault table carries the diagnoses only, as before, so
+  its Simulink checks are unchanged.
+
+**Tests first:**
+- **A new unit test, on both builds, for each of the four codes:**
+  - a 1.5 s glitch reports nothing;
+  - not yet at 1.99 s;
+  - at 2.01 s, red + Protect in DM1, the ECU's state unchanged;
+  - back in range, dropped;
+  - and a rail sensor fault is still amber, at once.
+
+  Twelve of its checks failed before the code, and so did DM2's lamp
+  test (110/3 is now red + Protect).
+- **The back-to-back test now draws oil faults too.** With only the C
+  changed, it found 197,156 mismatched fault tables. With the model
+  regenerated, none.
+- **SIL:** scenario 8 now expects 110/3 2 s after the sensor opens, with
+  red + Protect. Scenario 14's timeline is 2 s longer.
+- **Other tests:**
+  - those that used the coolant or oil sensor only as a handy fault now
+    wait 2 s;
+  - those about DM1's timing use the boost, rail, EGR-position and
+    charge-air sensors instead, whose faults still come at once;
+  - one of my edits first left oil at 500 kPa at rest over the longer
+    wait, which raised the oil-at-rest fault (100/2). Those tests now
+    rest at 0.5 V.
+
+**J1939-73:** Protect is meant for a problem that is most probably not
+electronic (§5.7.1.4), and a failed sensor is electronic. Like 636 and
+520192/0, this is a deliberate difference, because the DSE4522 shuts down
+only on Protect (`refs/j1939-73-notes.md`).
+
+**Bench:** the old-ECU comparison planned in §53 and §58 no longer
+decides this. The check moves to our ECU: with the DSE, unplug the
+coolant sensor, then the oil sensor. After 2 s the DSE shows ECU Protect
+and stops the set. The EGR valve's MIL check with the old ECU (§58)
+stays.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

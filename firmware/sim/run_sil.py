@@ -359,9 +359,11 @@ def sensor_open():
     sim.eng.clt_open = True
     sim.run(9.0)
     got = next((t for t, d in sim.dm1_after(6 * S) if (110, 3) in d), None)
-    c.that("DM1 SPN 110 FMI 3 within, s", ((got or 99 * S) - 6 * S) / S, 1.2,
-           ok=got is not None and got - 6 * S <= 1.2 * S, unit="s")
-    c.that("engine still running", sim.io.state, RUN, ok=sim.io.state == RUN)
+    c.that("DM1 SPN 110 FMI 3 after 2 s (KOEL's sheet), s", ((got or 99 * S) - 6 * S) / S, 2.0,
+           ok=got is not None and 1.9 * S <= got - 6 * S <= 2.2 * S, unit="s")
+    lamp = next((d for t, p, d in sim.can if p == DM1 and t == got), [0])[0]
+    c.that("red + Protect: the DSE stops the set", hex(lamp), 0, ok=lamp == 0x11)
+    c.that("the ECU itself does not stop it", sim.io.state, RUN, ok=sim.io.state == RUN)
     return c
 
 
@@ -455,22 +457,22 @@ def torn_save():
 def dm2_dm3_over_can():
     c = Checks("14 stored faults read and cleared over CAN")
     sim = Sim().start(6.0)
-    sim.eng.clt_open = True                   # 110/3: raised, then cleared -> stored
-    sim.run(7.5)
+    sim.eng.clt_open = True                   # 110/3 after 2 s, then cleared -> stored
+    sim.run(8.5)
     sim.eng.clt_open = False
-    sim.run(8.0)
-    sim.request(0xFECB)
-    sim.run(8.1)
-    dm2 = [dtcs(d) for t, p, d in sim.can if p == 0xFECB and t > 8 * S]
-    c.that("DM2 returns 110/3", str(dm2[:1]), 0, ok=bool(dm2) and (110, 3) in dm2[0])
-    sim.eng.v_override["v_oil"] = 0.1         # 100/4: active through the clear
     sim.run(9.0)
-    sim.request(0xFECC)
-    sim.run(9.1)
     sim.request(0xFECB)
-    sim.run(11.2)
-    dm2 = [dtcs(d) for t, p, d in sim.can if p == 0xFECB and t > 9.1 * S]
-    dm1 = [d for t, d in sim.dm1_after(10 * S)]
+    sim.run(9.1)
+    dm2 = [dtcs(d) for t, p, d in sim.can if p == 0xFECB and t > 9 * S]
+    c.that("DM2 returns 110/3", str(dm2[:1]), 0, ok=bool(dm2) and (110, 3) in dm2[0])
+    sim.eng.v_override["v_oil"] = 0.1         # 100/4 after 2 s: active through the clear
+    sim.run(11.5)
+    sim.request(0xFECC)
+    sim.run(11.6)
+    sim.request(0xFECB)
+    sim.run(13.7)
+    dm2 = [dtcs(d) for t, p, d in sim.can if p == 0xFECB and t > 11.6 * S]
+    dm1 = [d for t, d in sim.dm1_after(12.5 * S)]
     c.that("DM2 after DM3 is empty", str(dm2[:1]), 0, ok=bool(dm2) and dm2[0] == [])
     c.that("active fault 100/4 still on DM1", str(dm1[-1:]), 0, ok=bool(dm1) and (100, 4) in dm1[-1])
     return c

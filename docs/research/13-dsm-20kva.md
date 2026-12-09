@@ -121,8 +121,9 @@ The sheet's rule (amber: keeps running; red: shuts down) is this
 firmware's too. Every red fault here also lights Protect, the lamp the DSE
 stops the engine on.
 - **Red + Protect:** overspeed (190/0), crank position lost while running
-  (636), the boost rail too high (520192/0), and since decisions log §35
-  coolant too hot (110/0).
+  (636), the boost rail too high (520192/0), since decisions log §35
+  coolant too hot (110/0), and since §59 a failed coolant or oil sensor
+  (110/3, /4, 100/3, /4), as the sheet has it.
 - **Amber:** everything else, including every other diagnosis taken from
   the sheet.
 - **The stop switch (pin 25) lights nothing and stores no DTC.** It is an
@@ -154,11 +155,11 @@ Every other row is "No".
   should do the same for our six EGR codes: 27/3, 27/4 and 2791/0, /5, /6
   and /7.
 
-### Fault action: where ours differs
+### Fault action: the sheet's against ours
 
 | The sheet's rows | Sheet | Ours | Why |
 |---|---|---|---|
-| Oil sensor (100/3, /4, 244/8), coolant sensor (110/3, /4, 246/8) | red | amber: 100/3, /4, 110/3, /4 | Decisions log §53: Bosch's usual reaction is a substitute value and a lamp. To be checked with the old ECU. **The sheet is KOEL's one statement of its own rule: the controller that protects stops the engine when it loses that sensor** |
+| Oil sensor (100/3, /4, 244/8), coolant sensor (110/3, /4, 246/8) | red | **red + Protect since §59** (100/3, /4, 110/3, /4), after the sheet's 2 s | Was amber (§53, Bosch's usual reaction). The owner: "Your sheet stops the engine; ours only warns" |
 | The rack (1210/3, /4, /8, 241/7, 2551/6), as our rail and metering valve (157/3, /4, /7, 1347/5, /6) | red | amber | §24: every diagnosis taken from the sheet is a warning |
 | Oil before cranking (248/13, ours 100/2), speed sensor erratic (190/8) | red | amber | The same |
 | Underspeed (190/1) | red | amber, as 190/18 | The DSE stops on frequency (§35) |

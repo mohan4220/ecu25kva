@@ -459,16 +459,17 @@ int main(void)
       }
       report("closed-valve duty on the learned coil (mismatched)", (double)bad, 0); }
     /* DM1's lamps (ecu_lamps): random fault tables mixing the shutdown
-     * faults, their near misses (110/16, 520192/16, 190/16) and anything */
+     * faults, the coolant and oil sensors' (3, 4), their near misses
+     * (110/16, 100/2, 520192/16, 190/16) and anything */
     { RT_MODEL_ecu_lamps_T m; long nred = 0, namb = 0, n0 = 0; bad = 0;
-      static const uint32_t sp[] = { SPN_SPEED, SPN_POS, SPN_BOOST_RAIL, SPN_CLT, 111, 168, 2791, 1347, 157, 97 };
-      static const uint8_t fm[] = { 0, 0, 16, 18, 3, 4, 7, 31 };
+      static const uint32_t sp[] = { SPN_SPEED, SPN_POS, SPN_BOOST_RAIL, SPN_CLT, SPN_OIL, 111, 168, 2791, 1347, 157, 97 };
+      static const uint8_t fm[] = { 0, 0, 16, 18, 3, 4, 7, 31, 2 };
       for (int i = 0; i < N; i++) {
           faults_t t; memset(&t, 0, sizeof t);
           t.n = (uint8_t)(rand() % (FAULTS_MAX + 1));
           for (int k = 0; k < FAULTS_MAX; k++) {      /* the unused rows too: only n may be read */
-              t.f[k].spn = rand() % 4 == 0 ? (uint32_t)rand() : sp[rand() % 10];
-              t.f[k].fmi = rand() % 4 == 0 ? (uint8_t)(rand() & 31) : fm[rand() % 8];
+              t.f[k].spn = rand() % 4 == 0 ? (uint32_t)rand() : sp[rand() % 11];
+              t.f[k].fmi = rand() % 4 == 0 ? (uint8_t)(rand() & 31) : fm[rand() % 9];
           }
           uint32_t spn[FAULTS_MAX]; uint8_t fmi[FAULTS_MAX], lm;
           for (int k = 0; k < FAULTS_MAX; k++) { spn[k] = t.f[k].spn; fmi[k] = t.f[k].fmi; }

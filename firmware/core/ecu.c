@@ -42,6 +42,9 @@ static rail_t rail;
 static mu_t mu;                      /* metering valve: the current loop */
 static egrp_t egrp;                  /* EGR valve: the position loop */
 static deb_t dg[DG_N];               /* one debounce per diagnosis (diag.h) */
+/* The coolant's and the oil sensor's FMI 3 and 4, in that order: reported
+ * only after SENS_STOP_MS more, as they stop the set (decisions log 59) */
+static deb_t sens_stop[4];
 static float egr_i_f;                /* EGR current, filtered over the PWM */
 static faults_t faults;
 static nvm_image img;                /* live: the tick updates it */
@@ -196,6 +199,8 @@ static void reset_all(ecu_io *io)
     spdst_reset();
     for (int i = 0; i < DG_N; i++)
         deb_reset(&dg[i]);
+    for (int i = 0; i < 4; i++)
+        deb_reset(&sens_stop[i]);
     egr_i_f = 0;
     mu_sup_reset(&musup);
     io->egr_duty = 0;
@@ -408,14 +413,25 @@ void ecu_cam_edge(ecu_io *io, uint32_t t_us)
         crank_cam(&crank, t_us);
 }
 
+/* Each sensor's range fault as a DTC. The coolant's and the oil sensor's
+ * stop the set (red + Protect, fault_lamps), so as in KOEL's DSM sheet
+ * they are reported only after 2 s out of range in all, and dropped at
+ * once when the reading is back (decisions log 59). */
 static void mirror_sensor_faults(ecu_io *io)
 {
     for (int i = 0; i < S_N; i++) {
+        uint8_t rep = sens.fmi[i];          /* the FMI reported, 0 = none */
+        if (i == S_CLT || i == S_OIL) {
+            deb_t *d = &sens_stop[i == S_OIL ? 2 : 0];
+            uint8_t hi = deb_step(&d[0], rep == 3, SENS_STOP_MS, 0);
+            uint8_t lo = deb_step(&d[1], rep == 4, SENS_STOP_MS, 0);
+            rep = hi ? 3 : lo ? 4 : 0;
+        }
         for (uint8_t fmi = 3; fmi <= 4; fmi++)
-            if (sens.fmi[i] != fmi)
+            if (rep != fmi)
                 fault_drop(io, sens_spn[i], fmi);
-        if (sens.fmi[i])
-            fault_raise(io, sens_spn[i], sens.fmi[i]);
+        if (rep)
+            fault_raise(io, sens_spn[i], rep);
     }
     for (uint8_t fmi = 3; fmi <= 4; fmi++)
         if (bts.fmi != fmi)
@@ -424,9 +440,10 @@ static void mirror_sensor_faults(ecu_io *io)
         fault_raise(io, SENS_AUX_SPN, bts.fmi);
 }
 
-/* The engine-side diagnoses (diag.h, decisions log 24): every one amber,
- * each debounced and healed on its own times. Steps after this tick's
- * actuator commands, so the "driven" conditions see what was driven. */
+/* The engine-side diagnoses (diag.h, decisions log 24): amber, but coolant
+ * too hot (110/0) red + Protect (log 35); each debounced and healed on its
+ * own times. Steps after this tick's actuator commands, so the "driven"
+ * conditions see what was driven. */
 static void diagnose(ecu_io *io, float rail_set)
 {
     egr_i_f += DG_EGR_I_ALPHA * (io->i_egr - egr_i_f);
