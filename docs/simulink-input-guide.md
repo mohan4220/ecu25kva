@@ -23,7 +23,7 @@ comes out: DM1's lamps, the engine mode, the CAN frames the DSE reads.
 
 ## 1. Why 27 models, and the one model of the whole ECU
 
-### There is one whole model
+### 1.1 There is one whole model
 
 **The PCB is one board, and the ECU is one model: `ecu25kva.slx`.** Open
 it (`open_system ecu25kva`) and you see the whole ECU, wired the way the
@@ -41,28 +41,100 @@ and then the whole board was checked (design rules, the schematic match,
 every signal against the firmware). Proving the parts and then proving
 the whole is the same method in both.
 
-### Why the parts are separate files
+### 1.2 The justification, claim by claim
 
-| Reason | What it means here |
-|---|---|
-| **Each part becomes one C function, called at its own moment** | The firmware calls them from the 1 ms task, the 20 ms task, at each cylinder event and at each crank tooth. On the chip those moments come from hardware timers and interrupts, not from Simulink. |
-| **What is flashed must be separable from what is only simulated** | The whole model also holds the engine, the generator, the DSE and the test scenarios. None of that may reach the chip. The 27 part files are exactly what Embedded Coder turns into the flashed C (`firmware/gen/`), and nothing else. |
-| **Each part is proven on its own** | The back-to-back test compares each part with its hand-written twin on millions of random inputs, so a difference names the part at once. In one big model, the same mistake would only show as "the engine behaves a little differently". |
-| **A change regenerates one part** | About 30 seconds for one part instead of all 27. The check that the flashed C is what the models generate compares part by part, and a reviewer reads one small model, not the whole ECU. |
-| **One part, many copies** | The fault debounce (`ecu_deb`) runs 18 times, once per diagnosis. The sensor model converts five channels. One file, one proof, used everywhere. |
-| **Two chips** | The generated C contains no hardware. The STM32G474 prototype and the S32K148 production board run the same generated C, each with its own chip layer. |
+Each claim below comes with its evidence from this project, measured on
+9 and 10 December 2026, and with what one big model would cost instead.
 
-### Could it be one model that generates one C file?
+**Claim 1. The whole ECU is already one model, and its whole performance
+is measured.** One run of `ecu25kva.slx` (24 parts, the engine, the
+generator and the DSE, one closed loop) passes all 51 checks. Among them:
 
-Yes. Simulink can generate a whole controller as one model, with its
-tasks as rate groups. But that would:
-- tie the generated code to one chip's scheduler and peripherals, so the
-  production chip would need different generated code;
-- regenerate and re-review everything for any change;
-- prove only the whole, never a part.
+| What the whole ECU did | Measured | Limit |
+|---|---|---|
+| reached RUN | 1.11 s | under 3 s |
+| start overshoot | 1540 rpm | under 1600 rpm |
+| lowest speed after 20 kW | 1444 rpm | over 1350 rpm |
+| speed 5 s after the load step | 1500 rpm | 1500 ± 15 rpm |
+| rail pressure at 13 s | 1171 bar | its 1170 bar target ± 50 |
+| coolant stop (110/0) | 16.43 s | 2 s after the reading passed 104 °C |
+| the DSE's shutdown after Protect | 1 ms | under 5 ms |
+| boost rail at 110 V to shutdown | 20 ms | 20 ms |
+| crank signal lost to shutdown | 1 ms | under 2 ms |
+| ECU voltage low (158/1) | 9.00 s | 5 s after the battery fell |
 
-The parts plus one whole model gives both: each part proven alone, and
-the whole run and measured together. **Recommendation: keep it this way.**
+The generated C of all 27 parts, run as one program against an engine
+model, passed all 19 engine scenarios (9 December). So the whole is
+judged as a whole, twice (section 1.4).
+
+**Claim 2. On the chip, the parts run at different moments, and hardware
+decides them.** From `firmware/stm32/app_main.c`:
+
+| Chip event | How often | What it runs |
+|---|---|---|
+| SysTick interrupt | every 1 ms | sensors, the 18 diagnoses and their debounces, governor, rail, metering, guards, engine mode, lamps; the J1939 frames every 20 ms |
+| TIM2 capture, each crank tooth | about 1,450 a second at 1500 rpm, and it changes with the speed | the crank decoder; at each cylinder event, the start of injection and its length |
+| TIM2 capture, each cam edge | with the camshaft | the cam learning |
+| TIM5 and ADC1, highest priority | each injection, within about 1 µs | the injector stage, hand-written: a model call there would add 0.5–0.75 A of overshoot (decisions log §41) |
+
+A tooth arrives when the engine says, not at a fixed rate. One Simulink
+model can only be called from a tooth by the chip's own interrupt blocks,
+and that puts the chip into the generated code (claim 3).
+
+**Claim 3. The generated code must not contain the chip.** The 116
+generated files contain no reference to it: searched for STM32, HAL,
+NVIC, register addresses and the chip layer's headers, 0 files. They
+include only `rtwtypes.h`, `string.h` and `math.h`. So the S32K148
+production board uses the same 116 files; only the chip layer changes.
+With the interrupts inside one model, the code would be generated, and
+proven, once per chip.
+
+**Claim 4. A part is proven alone more thoroughly than the whole can be.**
+- The back-to-back test makes 28 comparisons on millions of random
+  inputs each (3 million for most), a third of them exactly on a threshold. Every part equals its
+  hand-written twin: 0 mismatches.
+- On 9 December, with only the C of the lamp rule changed, it reported
+  197,156 mismatched fault tables, on one line: "DM1 lamps". It named the
+  part in seconds.
+- The whole model, given the same change, starts, runs and stops just the
+  same. It exercises a handful of fault cases; the part test tried 5
+  million fault tables. A wrong lamp in an unusual combination of faults
+  passes every whole-model check.
+- Changing ">" to ">=" at 104 °C gives 3,413 mismatches in the part test
+  (decisions log §40). In the whole model the coolant ramp crosses 104 °C
+  within a fraction of a millisecond: nothing to see.
+
+**Claim 5. A change costs one part.** Measured on 10 December: one part
+generates in 6–62 s (13 s on average; the lamp rule, 15 s). All 27, with
+the comparison against the flashed C, take 9 min 18 s. The 9 December
+change touched 3 of the 27 generated folders: three small changes to
+review, not one regenerated ECU.
+
+**Claim 6. One proof, many uses.** The debounce part (`ecu_deb`) runs 24
+times in the firmware, for the 18 diagnoses and the 6 sensor faults that
+stop the set. It is one file, proven once.
+
+**Claim 7. Even "one model" would be two.** The whole model holds the
+engine, the generator, the DSE and the test scenarios, and none of them
+may reach the chip. A model to generate the whole ECU from would have to
+leave them out, so a simulation model would still be needed around it.
+There is always a line between what is flashed and what is simulated;
+here it is drawn around each part.
+
+### 1.3 What the split costs
+
+| Cost | Measured | How it is kept small |
+|---|---|---|
+| the glue between the firmware and the parts | `model_glue.c`, 556 lines | both builds pass the same unit tests and the same scenarios |
+| a little run time | the crank path: 458 instructions against 239 hand-written, a few µs per tooth, under 1 % of the time between teeth (decisions log §41) | the injector stage stays hand-written |
+| the wiring is described twice: in `ecu.c` for the chip, in `mdl_ecu25kva.m` for the whole model | the two could drift | the scenarios run the real `ecu.c` wiring with the real generated parts, and give the same moments as the whole model (110/0 2 s after 104 °C, 158/1 after 5 s, 970/31 after 2.5 s) |
+| three parts outside the whole model | the crank decoder pair, the closed-valve duty | the scenarios run them on a simulated 60-2 wheel |
+
+**Verdict: keep the 27 parts and the one whole model.** The whole ECU is
+measured as one, by 51 checks and by 19 scenarios on the code that is
+flashed. Each part is proven more thoroughly than a whole could be, the
+same generated code will serve both chips, and the costs are small and
+measured.
 
 ### 1.4 How the whole ECU's performance is measured
 

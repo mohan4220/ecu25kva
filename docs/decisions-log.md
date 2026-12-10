@@ -4012,6 +4012,26 @@ Writing the labels found one of mine backwards. The metering valve is
 normally open, so a higher rail target lowers the duty (0.44 to 0.27 at
 20 kW), not raises it.
 
+**The justification, with evidence** (the owner: "you did not justify it
+yet"; guide §1.2–1.3, measured 10 December):
+- **The whole is judged as one:** 51 of 51 whole-model checks, among them
+  RUN at 1.11 s, the 20 kW dip to 1444 rpm and back, and the rail at
+  1171 bar on its 1170 target.
+- **The chip calls the parts from different interrupts:** SysTick every
+  1 ms, TIM2 at each crank tooth (about 1,450 a second at 1500 rpm), TIM2
+  at each cam edge, TIM5 and ADC1 for the hand-written injector stage.
+- **Hardware-free:** the 116 generated files contain no reference to the
+  chip.
+- **Proven per part:** with only the lamp rule's C changed (9 December),
+  the part test reported 197,156 mismatches on the one line naming the
+  part. The whole model's checks cannot see such a difference.
+- **A change costs one part:** one part generates in 6–62 s; all 27 with
+  the comparison take 9 min 18 s, and `firmware/gen` is again exactly
+  what they generate.
+- **The costs, measured:** the glue (556 lines), the crank path's run
+  time (458 instructions against 239), and the wiring described twice,
+  which the scenarios cross-check.
+
 ---
 
 ## Where these came from
