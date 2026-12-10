@@ -173,15 +173,18 @@ logs{strcmp(logs(:, 1), 'rail_bar'), 1} = 'rail_true';      % the plant's; the E
 logs(end + 1, :) = {'rail_bar', po('MODEL', 'rail_bar')};
 logs(end + 1, :) = {'starter', 'DSE_crank/1'};               % the DSE's, not the ECU's
 logs(end + 1, :) = {'v_bat', 'v_bat/1'};                     % the battery profile, for the checks
+% for following one input through every step (trace_input.m): what the
+% scenario sets, the volts at the sensor pins, and the sensors' fault codes
+logs = [logs; {'fmi', po('MODEL', 'fmi'); 'v_sens', po('PLANT', 'v_sens'); ...
+               'v_bts', po('PLANT', 'v_bts'); 'clt_degc', 'clt_degc/1'; 'load_kw', 'load_kw/1'; ...
+               'stop_sw', 'stop_sw/1'; 'clt_low', 'clt_low/1'; 'v_boost_rail', 'v_boost_rail/1'}];
 for i = 1:size(logs, 1)
     add_block('simulink/Sinks/To Workspace', [m '/log_' logs{i, 1}], 'VariableName', logs{i, 1}, ...
         'SaveFormat', 'Timeseries', 'SampleTime', '0.001');
     mb.l(m, logs{i, 2}, ['log_' logs{i, 1} '/1']);
 end
-for n = {'fmi', 'starter'}                                  % MODEL's, unused at the top
-    add_block('simulink/Sinks/Terminator', [m '/t_' n{1}]);
-    mb.l(m, po('MODEL', n{1}), ['t_' n{1} '/1']);
-end
+add_block('simulink/Sinks/Terminator', [m '/t_starter']);    % MODEL's, unused at the top
+mb.l(m, po('MODEL', 'starter'), 't_starter/1');
 set_param(m, 'Description', ['The 25 kVA ECU: PROJECT buttons, TRIGGERS, MODEL (the component ' ...
     'models the flashed code is generated from), PLANT and SCENARIO (simulation only).']);
 mb.finish(m);

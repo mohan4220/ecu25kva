@@ -89,7 +89,8 @@ passed 104 °C — the debounce time in `diag.c`.)
 ## Lesson 2 — Follow one signal end to end
 
 The best way in is to trace the coolant temperature from the engine to the
-shutdown. Open each block as you go.
+shutdown. Open each block as you go. For every input, with a picture of
+each step, see `simulink-input-guide.md` and `trace_input` in MATLAB.
 
 1. **SCENARIO `clt_degc`** — a lookup against time: flat 85 °C in run 1,
    a ramp to 106 °C in run 2.
@@ -287,6 +288,7 @@ commits alongside.
 | `model/ecu_params.m` | reads every constant from `firmware/core` |
 | `model/build_all.m`, `gen_code.m`, `ecu_project.m` | build, generate, the buttons |
 | `model/study_report.m` | one model's code-generation report, block to C and back |
+| `model/trace_input.m` | one input through every step of the whole model, drawn panel by panel (`simulink-input-guide.md`) |
 | `model/lib/` | `mb` (model building), `mfun` (MATLAB Function blocks), `sfb` (Stateflow) |
 | `model/test/b2b.c`, `run_b2b.sh` | the back-to-back proof |
 | `model/test/sim_ecu25kva.m` | the five closed-loop runs and their 51 checks |

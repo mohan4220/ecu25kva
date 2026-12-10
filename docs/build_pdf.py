@@ -71,6 +71,8 @@ BOOK = [
      "How to work: circuits, schematics and boards, the Simulink model, checks and release"),
     ("00c-simulink", "simulink-learning.md", "SOP: Learning the Simulink Model",
      "Eight lessons with exercises: the model, one signal end to end, the code, the proof, changing it"),
+    ("00c2-inputs", "simulink-input-guide.md", "Simulink Model Guide: Each Input, Step by Step",
+     "Why 27 models and one whole model; every input traced through each part, with its picture"),
     ("00d-step1", "work-step-1.md", "Work Step 1: How the ECU Works",
      "The model's flow, the circuit's flow, controller and plant, and every equation with its diagnosis"),
     ("01-handbook", "handbook/index.html", "Field Handbook",
@@ -157,9 +159,18 @@ def md_to_body(text):
         body)
 
 
+IMG_SRC = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")')
+
+
 def md_page(src, title):
     """A full printable page built around one Markdown document."""
     body = md_to_body(src.read_text())
+    # An image is written relative to its document, but the page is printed
+    # from a temporary folder: point it at the file itself.
+    body = IMG_SRC.sub(
+        lambda m: m.group(1) + (m.group(2) if re.match(r"[a-z]+:", m.group(2))
+                                else (src.parent / m.group(2)).resolve().as_uri()) + m.group(3),
+        body)
     # The document's own <h1> is its title; the eyebrow above it says where
     # the file lives, so a printed page can be traced back to the repo.
     rel = src.relative_to(ROOT)

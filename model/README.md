@@ -54,6 +54,10 @@ and Embedded Coder licence and run `./verify.sh --matlab` again.
 | Simulate | `sim_ecu25kva`: run it closed loop and check it (51 checks, five runs) |
 | Select_PCB | prototype STM32G474 (builds) or production S32K148 (no chip layer yet) |
 
+To watch one input go through every part, run `trace_input('coolant')`
+(or `trace_input` for the list): it runs the whole model and draws each
+step, panel by panel (`docs/simulink-input-guide.md`).
+
 Errors from code generation, the compiler, the image checks or the probe
 go to the command window and to a dialog.
 

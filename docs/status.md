@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 9 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–60).
+here"); every change since September is in `docs/decisions-log.md` (§1–61).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **29**, 541 pages (Work Step 1 added 25 Nov) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **30**, 556 pages (Work Step 1 added 25 Nov; the Simulink input guide 10 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1031,7 +1031,7 @@ minutes):
 Before this check's own commit, the repository was clean and the same as
 GitHub.
 
-**Since 23 November** (decisions log §40–60):
+**Since 23 November** (decisions log §40–61):
 - **The flashed build is generated from the models** (§40–43, §54). There
   are 27 component models, each bit-exact against its hand-written twin
   (b2b). `verify.sh --matlab` regenerates them all and compares the C
@@ -1070,6 +1070,9 @@ GitHub.
     (the sheet's 0.5 s gave false faults);
   - the 25 kVA battery-low warning (9.5 V) now comes after the sheet's
     10 V stop, and a dead metering-current reading stops the set.
+- **A guide to each input** (§61): `docs/simulink-input-guide.md` and
+  `trace_input` draw what each part of the model does to eight inputs,
+  and answer why there are 27 models and one whole model.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the

@@ -3963,6 +3963,57 @@ unplug the rail sensor: each time the DSE shows ECU Protect.
 
 ---
 
+## 61. Each input, step by step; and why 27 models make one ECU (10 December)
+
+The owner asked for a Simulink guide to see each step of what happens to
+each input, and: why separate models, and how is the whole judged, since
+the PCB is one?
+
+**The answer** (`docs/simulink-input-guide.md` §1):
+- **The whole ECU is one model,** `ecu25kva.slx`. The 27 are its parts, as
+  Model blocks (Model Reference). The board was built the same way: 28
+  circuit blocks simulated alone, then the whole board checked.
+- **The parts are separate files** because:
+  - each becomes one C function, called at its own moment by the chip's
+    timers and interrupts;
+  - what is flashed must be separable from what is only simulated: the
+    engine, the DSE and the scenarios;
+  - each is proven on its own (b2b), so a difference names the part;
+  - a change regenerates one part;
+  - one part runs many times (the debounce, 18);
+  - the same generated C serves both chips.
+- **One model generating one C file is possible and not chosen:** it ties
+  the code to one chip, regenerates everything for any change, and proves
+  only the whole.
+- **The whole is measured at three levels:** the whole model (51 checks);
+  software in the loop, all 27 parts' generated C (19 scenarios); the PCB
+  at bring-up.
+
+**New:**
+- `model/trace_input.m`: runs the whole model with one input changing and
+  draws each step, one panel per part. It covers eight inputs: coolant,
+  battery, load and speed, oil, the stop switch, the level switch, the
+  boost rail, the charge air. The pictures are in `model/test/trace/`;
+  the guide explains each step.
+- **The whole model now logs** the sensor pin volts, the sensors' fault
+  codes and the scenario's inputs. It is simulation only: the flashed
+  code does not change.
+- **The PDF builder resolves an image** next to its Markdown document, and
+  a figure takes the full text width.
+
+**Checked:** the traces' moments are the Simulink checks' own:
+- 110/0 at 16.43 s, SHUTDOWN 1 ms later;
+- 158/1 at 9.00 s;
+- 970/31 at 18.50 s;
+- 111/18 at 10.00 s;
+- the boost rail's trip at 10.020 s.
+
+Writing the labels found one of mine backwards. The metering valve is
+normally open, so a higher rail target lowers the duty (0.44 to 0.27 at
+20 kW), not raises it.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a
