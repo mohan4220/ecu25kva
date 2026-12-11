@@ -73,6 +73,8 @@ BOOK = [
      "Eight lessons with exercises: the model, one signal end to end, the code, the proof, changing it"),
     ("00c2-inputs", "simulink-input-guide.md", "Simulink Model Guide: Each Input, Step by Step",
      "Why 27 models and one whole model; every input traced through each part, with its picture"),
+    ("00c3-pid", "pid-tuning.md", "PID Tuning: The ECU's Control Loops, With an Example",
+     "What each gain does, the governor tuned on the whole model, and the procedure on the engine"),
     ("00d-step1", "work-step-1.md", "Work Step 1: How the ECU Works",
      "The model's flow, the circuit's flow, controller and plant, and every equation with its diagnosis"),
     ("01-handbook", "handbook/index.html", "Field Handbook",

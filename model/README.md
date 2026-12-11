@@ -56,7 +56,9 @@ and Embedded Coder licence and run `./verify.sh --matlab` again.
 
 To watch one input go through every part, run `trace_input('coolant')`
 (or `trace_input` for the list): it runs the whole model and draws each
-step, panel by panel (`docs/simulink-input-guide.md`).
+step, panel by panel (`docs/simulink-input-guide.md`). To see what the
+governor's two gains do, run `tune_gov`: five runs of the whole model with
+different gains, through a 20 kW step on and off (`docs/pid-tuning.md`).
 
 Errors from code generation, the compiler, the image checks or the probe
 go to the command window and to a dialog.

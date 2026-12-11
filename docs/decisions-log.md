@@ -4034,6 +4034,53 @@ yet"; guide §1.2–1.3, measured 10 December):
 
 ---
 
+## 62. PID tuning, explained with an example (11 December)
+
+The owner asked for the PID tuning to be explained with an example, and
+for a document. `docs/pid-tuning.md` covers what P, I and D each do, with
+the governor's own three lines of C. It goes through the four loops
+(speed, rail, valve current, EGR position) and their gains, where today's
+gains came from, a worked example on the governor, and the procedure for
+the engine at bring-up. Nothing in the firmware or the models changes.
+
+**New:** `model/tune_gov.m` runs the whole model five times, on copies in
+a temporary folder, each with one pair of governor gains, through a
+start and 20 kW on at 8 s, off at 14 s. Pictures and numbers go to
+`model/test/tune/`; `tune_gov([], 'redraw')` redraws from the last runs.
+
+**What the runs showed (measured 11 December):**
+
+| Gains | Dip after 20 kW on | After that |
+|---|---|---|
+| today, P 0.5, I 2.0 | 1444 rpm | back inside ±15 rpm in 0.38 s |
+| P 0.1 | 1393 | hunts ±35 rpm at 1.1 Hz while loaded |
+| I 0 | 1552 → 1488 | settles at 1491: P alone is a 61 rpm droop |
+| I 10 | 1456 | rings at 2.5 Hz for about 2 s |
+| P 2.0 | 1474 | a 5 Hz wiggle, then a slow creep back |
+
+**Found while working the example:**
+- **The simple hand calculation is not enough.** It gave ζ 0.17 for P 0.1,
+  but the model hunts. Two effects each take damping away: the fuel's
+  40 ms lag (about lag × K × I, 1.8 per second today) and the generator,
+  whose constant power makes its torque rise as the speed falls (0.45 per
+  second at 20 kW). With both, ζ is 0.00, exactly the model's hunting.
+  The script solves that equation too.
+- **The rule for the bench:** the smallest P that does not hunt is about
+  lag × I + 0.02 mg/rpm. Against the exact equation it holds within 10 %
+  for lags up to 0.2 s. At a 0.2 s lag, today's gains would sit at the
+  hunting edge (ζ 0.02).
+- **On the model, more gain always looks better.** The model has no
+  turbocharger lag and no firing ripple, and it dips 3.7 % where the old
+  ECU dips 9.8 %. So the gains are not chosen from it: the guide's
+  procedure tunes them on the engine, inside out (valve current, rail,
+  then the governor against G2 and below the 1650 rpm trip), one gain at
+  a time, by factors of 1.5.
+- **Part of the dip is the fuel limit's.** At today's gains the fuel sits
+  at its 45 mg limit from 8.17 to 8.30 s, where no gain makes a
+  difference.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

@@ -289,6 +289,7 @@ commits alongside.
 | `model/build_all.m`, `gen_code.m`, `ecu_project.m` | build, generate, the buttons |
 | `model/study_report.m` | one model's code-generation report, block to C and back |
 | `model/trace_input.m` | one input through every step of the whole model, drawn panel by panel (`simulink-input-guide.md`) |
+| `model/tune_gov.m` | the governor's gains tried on the whole model, five pairs through a 20 kW step on and off (`pid-tuning.md`) |
 | `model/lib/` | `mb` (model building), `mfun` (MATLAB Function blocks), `sfb` (Stateflow) |
 | `model/test/b2b.c`, `run_b2b.sh` | the back-to-back proof |
 | `model/test/sim_ecu25kva.m` | the five closed-loop runs and their 51 checks |
