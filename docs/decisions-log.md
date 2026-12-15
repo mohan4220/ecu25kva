@@ -4081,6 +4081,62 @@ start and 20 kW on at 8 s, off at 14 s. Pictures and numbers go to
 
 ---
 
+## 63. Every equation in one PDF (15 December)
+
+The owner asked for all the equations, in mathematical form, in one PDF.
+`docs/equations.md` (`docs/pdf/00c4-equations.pdf`, and in the bible) is
+written from the code, not from the other documents. Each equation names
+its file. It covers:
+
+1. The plant: the Simulink plant, and the Python simulator's differences.
+2. The board's scaling, pin to number.
+3. The sensors.
+4. The crank decoder.
+5. The engine and speed states.
+6. The governor.
+7. The rail.
+8. The metering valve.
+9. Injection.
+10. EGR.
+11. The 18 diagnoses with their timing, the guards, trips and lamps.
+12. J1939 and UDS scaling.
+13. The records.
+14. The loop analysis behind the PID guide.
+
+The circuits are left to their SPICE blocks; §2 gives the equations by
+which the firmware reads them. Nothing in the firmware or the models
+changes.
+
+**How the equations are drawn.** They are written in TeX, as GitHub shows
+them: a `math` code block, or `` $`...`$ `` inside a sentence. Chrome,
+which prints the PDFs, has no TeX. So `build_pdf.py` draws each equation
+with matplotlib's mathtext, already in the venv, into an SVG. The SVG is
+embedded as an image and stays vector in the PDF. An `aligned` block
+becomes a table of images, so its = signs line up. mathtext cannot draw
+`cases`, `\bmod` or `\lvert`; an equation it cannot draw stops the build,
+naming it. No new package is needed.
+
+**Checked while writing:**
+- The steady state the plant implies at 1500 rpm agrees with what the
+  whole model and the earlier documents report: 4.08 and 34.5 mg, 827
+  and 1171 bar, duty 0.43 and 0.27 at 14.5 V, injection 397 and 850 µs.
+- The injector thresholds come to 2234, 1117, 1365 and 3226 counts at
+  3.30 V.
+- One PWM period is 56 666 counts.
+- The speed loop's damping budget is 11.11 − 1.78 − 0.42 = 8.91, ζ 0.67.
+  The hunting edge is P ≈ 0.10 mg/rpm.
+- The rail loop has ωn 5.5 rad/s and ζ 0.55. The current loop corrects
+  in about 47 ms.
+
+**Found:** `docs/work-step-1.md` §6 (25 November) predates §59–60. It
+still lists 14 diagnoses, with 190/16 and 190/8 at 2 s, 100/2 at 2 s, and
+the underspeed warning at 3 s. Its lamps rule names only four faults
+that stop the set. The equations document has the code's values: 18
+diagnoses; 4 s, 4 s, 0.5 s before cranking, and 4 s; and the 18-entry
+stops table.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

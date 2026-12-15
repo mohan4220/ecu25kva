@@ -43,7 +43,7 @@
 /* Running measure. Tables and code are allowed past it (Part B). */
 .doc p, .doc li, .doc blockquote{max-width:34em}
 /* a figure (Markdown wraps it in a paragraph) takes the full text width */
-.doc p:has(> img){max-width:none}
+.doc p:has(> img:not(.m)){max-width:none}
 .doc img{display:block;max-width:100%;height:auto;margin:4pt 0 10pt;break-inside:avoid}
 
 .doc h1,.doc h2,.doc h3,.doc h4{
@@ -81,6 +81,17 @@
 .doc th{background:var(--surface-3);font-family:var(--f-disp);
   font-weight:600;font-size:8.4pt;letter-spacing:.02em}
 .doc tbody tr:nth-child(even){background:var(--surface-2)}
+
+/* Equations: build_pdf.py draws each into an image that sits on the text's
+   baseline. A displayed one is indented; an aligned one is a borderless
+   table whose columns alternate right and left, as TeX's aligned does. */
+.doc img.m{display:inline;margin:0;max-width:none;break-inside:auto}
+.doc .eq{margin:5pt 0 9pt 1.4em;break-inside:avoid}
+.doc table.eqa{width:auto;border:0;margin:5pt 0 9pt 1.4em;break-inside:avoid}
+.doc table.eqa tr{background:none}
+.doc table.eqa td{border:0;padding:2.5pt 0;vertical-align:baseline;background:none}
+.doc table.eqa td.r{text-align:right}
+.doc table.eqa td.g{padding-left:2.2em}
 
 .doc hr{border:0;border-top:.6pt solid var(--rule-firm);margin:1.4em 0}
 /* The memos cite sources as bare URLs, some of them very long. Without

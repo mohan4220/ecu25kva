@@ -26,7 +26,10 @@ How it works, and why this way:
   stamps data-theme="light" on the root element before rendering -- the
   same attribute a reader's theme toggle would set.
 """
+import base64
+import functools
 import html
+import io
 import os
 import pathlib
 import re
@@ -75,6 +78,8 @@ BOOK = [
      "Why 27 models and one whole model; every input traced through each part, with its picture"),
     ("00c3-pid", "pid-tuning.md", "PID Tuning: The ECU's Control Loops, With an Example",
      "What each gain does, the governor tuned on the whole model, and the procedure on the engine"),
+    ("00c4-equations", "equations.md", "Equations: The ECU in Mathematical Form",
+     "Every equation the ECU computes, its plant, the board's scaling, the CAN scaling, the loops analysed"),
     ("00d-step1", "work-step-1.md", "Work Step 1: How the ECU Works",
      "The model's flow, the circuit's flow, controller and plant, and every equation with its diagnosis"),
     ("01-handbook", "handbook/index.html", "Field Handbook",
@@ -154,11 +159,98 @@ STRIKE = re.compile(r"~~(.+?)~~", re.S)
 def md_to_body(text):
     """Markdown to an HTML fragment, with the two missing inline forms."""
     text = STRIKE.sub(lambda m: f"<del>{m.group(1)}</del>", text)
+    text, drawn = math_out(text)
     body = markdown.markdown(text, extensions=MD_EXT)
+    body = math_in(body, drawn)
     return TASK.sub(
         lambda m: '<li><input type="checkbox" disabled'
                   + (' checked' if m.group(1).lower() == "x" else '') + "> ",
         body)
+
+
+# ---------------------------------------------------------------- math
+#
+# Equations are written in TeX the way GitHub shows them: a ```math block
+# for a displayed equation, $`...`$ inside a sentence or a table cell.
+# Chrome has no TeX, so each is drawn here by matplotlib's mathtext into an
+# SVG and embedded as an image (vector in the PDF). A displayed
+# \begin{aligned} ... \end{aligned} becomes a table of such images, one
+# cell per & column, so its = signs line up as GitHub's do. mathtext knows
+# most of TeX's math but not its environments, \bmod, \lvert or \land:
+# an equation it cannot draw stops the build, naming it.
+
+MATH_BLOCK = re.compile(r"^```math[ \t]*\n(.*?)\n```[ \t]*$", re.S | re.M)
+MATH_INLINE = re.compile(r"\$`(.+?)`\$")
+MATH_INK = "#171b1e"                 # print.css --ink
+MATH_PT = {"display": 12.0, "text": 11.0, "table": 9.5}   # Computer Modern runs small
+
+
+@functools.lru_cache(maxsize=None)
+def math_img(tex, size):
+    """One TeX expression as an <img>, its baseline on the text's."""
+    import matplotlib
+    matplotlib.use("svg")
+    from matplotlib import mathtext
+    from matplotlib.font_manager import FontProperties
+    matplotlib.rcParams.update({"mathtext.fontset": "cm", "svg.fonttype": "path",
+                                "svg.hashsalt": "ecu25kva", "savefig.transparent": True})
+    buf = io.BytesIO()
+    try:
+        depth = mathtext.math_to_image(f"${tex}$", buf, prop=FontProperties(size=size),
+                                       dpi=72, format="svg", color=MATH_INK)
+    except ValueError as e:
+        sys.exit(f"cannot draw the equation:\n  {tex}\n{e}")
+    svg = buf.getvalue()
+    w, h = (float(x) for x in re.search(rb'width="([\d.]+)pt" height="([\d.]+)pt"', svg).groups())
+    return (f'<img class="m" alt="{html.escape(tex)}" style="width:{w:.2f}pt;height:{h:.2f}pt;'
+            f'vertical-align:{-depth:.2f}pt" src="data:image/svg+xml;base64,'
+            f'{base64.b64encode(svg).decode()}">')
+
+
+def math_block(tex):
+    """A displayed equation: one image, or an aligned table of them."""
+    # mathtext sets every \frac in text style; a displayed one is full size
+    tex = re.sub(r"\\frac(?=[{\s])", r"\\dfrac", tex.strip())
+    m = re.fullmatch(r"\\begin\{aligned\}(.*)\\end\{aligned\}", tex, re.S)
+    if not m:
+        return f'<div class="eq">{math_img(" ".join(tex.split()), MATH_PT["display"])}</div>'
+    rows = []
+    for row in re.split(r"\\\\", m.group(1)):
+        if not row.strip():
+            continue
+        cells = []
+        for j, cell in enumerate(row.split("&")):
+            cell = " ".join(cell.split())
+            # columns alternate right, left as in TeX; a left cell that
+            # starts with its relation keeps the relation's spacing
+            side = "r" if j % 2 == 0 else "l"
+            gap = " g" if j >= 2 and j % 2 == 0 else ""
+            img = math_img(("{}" + cell) if side == "l" else cell, MATH_PT["display"]) if cell else ""
+            cells.append(f'<td class="{side}{gap}">{img}</td>')
+        rows.append("<tr>" + "".join(cells) + "</tr>")
+    return f'<table class="eqa">{"".join(rows)}</table>'
+
+
+def math_out(text):
+    """Swap every equation for a token Markdown leaves alone."""
+    drawn = []
+
+    def keep(html_):
+        drawn.append(html_)
+        return f"MATHQ{len(drawn) - 1}QMATH"
+
+    text = MATH_BLOCK.sub(lambda m: "\n" + keep(math_block(m.group(1))) + "\n", text)
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        size = MATH_PT["table"] if line.lstrip().startswith("|") else MATH_PT["text"]
+        lines[i] = MATH_INLINE.sub(lambda m: keep(math_img(m.group(1).strip(), size)), line)
+    return "\n".join(lines), drawn
+
+
+def math_in(body, drawn):
+    """Put the drawn equations where their tokens landed."""
+    body = re.sub(r"<p>MATHQ(\d+)QMATH</p>", lambda m: drawn[int(m.group(1))], body)
+    return re.sub(r"MATHQ(\d+)QMATH", lambda m: drawn[int(m.group(1))], body)
 
 
 IMG_SRC = re.compile(r'(<img\b[^>]*?\bsrc=")([^"]+)(")')
