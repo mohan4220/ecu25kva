@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 17 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–66).
+here"); every change since September is in `docs/decisions-log.md` (§1–67).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **34**, 625 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec; the governor model guide 17 Dec) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **35**, 686 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec; the governor model guide and the MCU design guide 17 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1104,14 +1104,25 @@ GitHub.
   checks), closes the loop with the engine's speed equations (the same
   20 kW answer as the whole model: 1444 rpm, back in 0.39 s) and
   generates the C again to compare.
+- **The microcontroller design taught, pin to program** (§67):
+  `docs/mcu-design-guide.md` covers the STM32G474VET6 from fundamentals to
+  every pin (a 100-row table that `prototype/mcu_pin_table.py` writes and
+  checks against ST's data and `board.h`), the circuits around it, the
+  firmware, timing, faults, tests and the open items, each statement
+  labelled verified, interpretation, recommendation or missing. Found:
+  the schematic guide's INA592 lines and the layout guide's SGND line are
+  older than §33; the bring-up checks PB12 where the firmware reads PA0;
+  no injector fault becomes a DTC; with DBANK clear nothing is saved; the
+  prototype's chip is an 85 °C part.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
   start-up on a scope (§50); read `tick_max_cycles` on the model build
-  (§54).
+  (§54). Read the option bytes: with DBANK clear nothing is saved (§67).
 - **Step 3:** the address claim `18EEFF00` comes first, then EEC1
   (§51–52). Check the crank and cam edges (§55). KOEL's tester reads and
-  clears our faults and shows F181 (§57).
+  clears our faults and shows F181 (§57). At 3.3, measure PA0, the
+  battery input the firmware reads, as well as VBAT_MON (§67).
 - **Step 4:**
   - with the real actuator, the EGR's direction and the wiper's range
     (§55);

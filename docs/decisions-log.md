@@ -4299,6 +4299,76 @@ No firmware, model or test changed, so `verify.sh` was not rerun.
 
 ---
 
+## 67. The microcontroller design taught, pin to program (17 December)
+
+The owner asked for the whole MCU-based ECU design to be taught, as a
+senior embedded engineer would: fundamentals, selection and
+configuration, every pin, the circuits around the chip, the firmware, the
+sensors, actuators and communications, timing, faults, the execution
+sequence, testing, how firmware and hardware are kept matching, the
+advanced topics; then a summary, a pin table, calculations, a flowchart,
+a test procedure, the issues, twenty technical and fifteen interview
+questions, presentation text and a glossary. Verified facts,
+interpretations and recommendations were to be kept apart, missing
+information named with the document or measurement that would settle it,
+and nothing assumed that the files do not show.
+
+- **`docs/mcu-design-guide.md`** (`docs/pdf/00c7-mcu-design.pdf`, in the
+  bible) teaches the **STM32G474VET6**, the only chip with firmware; the
+  S32K148 has none yet. Every statement that matters is labelled
+  Verified (a named file, or a check run on 17 December), Interpretation,
+  Recommendation or Missing.
+- **`prototype/mcu_pin_table.py`** writes the guide's 100-row pin table
+  from ST's XML (positions, names, types; AF numbers from the GPIO modes
+  file), `stm32_pins.py`'s assignment and `board.h`'s ADC lists, with a
+  firmware note per signal. It fails on an ADC pin converted twice, an
+  analog signal not converted without saying so, a missing AF, a wrong
+  row count or a signal with no note; `--check` compares the guide's
+  copy between its markers. 56 signals, 14 supply pins, NRST, BOOT0 and
+  28 unused pins.
+- Checks run for it: `stm32_pins.py` ("56 signals, pin map sound"),
+  `check_io.py` (46/46), `build.py --check` (all four images; "31 pins, 9
+  AF numbers and the ADC channels agree with ST"), the pin table check.
+  The application's size read from the ELF: `app_model` 52.6 KiB of flash
+  (53 860 bytes from 0x08008000), 48.6 KiB of RAM, 47.1 KiB left for the
+  stack; the bootloader 23.3 KiB of flash.
+
+**Found while writing it** (the guide's section 13.2 lists them with
+sources):
+
+- **The schematic guide is out of date** (§2 table and §4.6): it says
+  coolant, charge-air temperature and EGR position go through INA592
+  amplifiers; since §33 they are dividers, as `check_io.py` confirms. And
+  the layout guide's §4 still says "SGND_34 and SGND_36 are not ground";
+  §33 tied them to ground (R633, R634). Not corrected here: reported.
+- **The INA592 channels no longer reject the return wire's drop.** With
+  the 0 Ω tie, their reference sits at the ECU end of a return that
+  carries the sensors' supply current; the simulation's "394 times
+  better" was made without that current. An interpretation: re-run
+  `sensor_differential.cir` with the tie.
+- **The bring-up's battery check (step 3.3) measures VBAT_MON on PB12,**
+  which the firmware does not convert; the firmware's battery reading is
+  PA0, the identical divider.
+- **No injector fault reaches a DTC:** open coil and over-current are
+  counters read by a debugger; `diag.h` has no injector diagnosis.
+- **With DBANK clear nothing is saved:** `main` loads stored data only if
+  `flash_dual_bank()`, and the loop clears every save request otherwise.
+  The option bytes are recorded nowhere: read them at bring-up.
+- **The prototype's MCU is rated to 85 °C** (spec §3); the production
+  S32K148 was chosen at 125 °C.
+- The STM32 build still lacks `-ffp-contract=off`, so clang may fuse a
+  multiply and an add where the proof does not (recorded, §54's "the last
+  bit on the chip"; status, optional).
+- Already recorded and only gathered: the buzzer relay never driven;
+  PE6, PE0, PB2, PD9, WDT_FAULT, PA1 and the barometer unused; the
+  TPS3850's straps marked *OPEN*; the sensor curves assumed;
+  `tick_max_cycles`, stack depth and start-up time unmeasured; the
+  input thresholds simulated against the S32K148's, not the STM32's.
+
+No firmware, model or test changed, so `verify.sh` was not rerun.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

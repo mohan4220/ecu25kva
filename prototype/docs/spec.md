@@ -54,6 +54,7 @@ prototype/
   gen_sheet_lab_io.py     new sheet: lab terminals instead of the Bosch header
   additions.py            prototype-only parts added to the built production sheets
   stm32_pins.py           pin assignment, checked against ST's pin data
+  mcu_pin_table.py        all 100 pins as the MCU design guide's table, checked against ST, board.h
   proto_rules.py          board outline, regions, terminals; imports hw/pcb_rules
   docs/spec.md, docs/plan.md   this spec and its build plan
   prototype.kicad_pro/.kicad_sch/... and the sheets

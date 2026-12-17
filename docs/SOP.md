@@ -156,7 +156,10 @@ power), L2 1 oz solid ground, L3 1 oz power and slow signals.
    live in `prototype/stm32_pins.py`, checked against ST's own pin data.
 2. `.venv/Scripts/python.exe prototype/gen_prototype.py`, then
    `prototype/check_prototype.py` (**schematic connectivity OK**) and
-   `prototype/stm32_pins.py` (**pin map sound**).
+   `prototype/stm32_pins.py` (**pin map sound**). If a pin or its use in
+   the firmware changed, `prototype/mcu_pin_table.py --check` says whether
+   the MCU design guide's pin table is still current; without `--check`
+   it prints a fresh table to put between the guide's markers.
 3. Board, in order: `$KP prototype/gen_board.py sync` (rename, add new
    parts), then `finish` (route what is left), then `fab`. A full reroute
    (`route`) needs Java and Freerouting and takes about 2 hours.
