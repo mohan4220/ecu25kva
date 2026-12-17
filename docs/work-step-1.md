@@ -3,7 +3,7 @@
 **For:** an engineer who needs to understand the whole ECU from one
 document: how the Simulink model runs, how the circuit is laid out, what
 the controller and the plant are, and the equations inside each.
-**Written:** 25 November 2026 (battery updated 4 December), from the repository as it stands
+**Written:** 25 November 2026 (battery updated 4 December; diagnosis, section 6, 17 December), from the repository as it stands
 (`model/mdl_ecu25kva.m`, `firmware/core`, `firmware/sim/engine.py`,
 `docs/schematic-guide.md`).
 
@@ -528,10 +528,14 @@ rpm -> [gov] -> fuel -+-> [railset] -> p_set -> [rail] -> c -> [musup] -> [mucur
 
 ```
 measurements -> [condition] -> [debounce / heal] -> active fault -> fault table -> [lamps] -> DM1 -> DSE
-                ecu_diag        ecu_deb x 14        (SPN/FMI)       ecu.c          ecu_lamps
+                ecu_diag        ecu_deb x 18        (SPN/FMI)       ecu.c          ecu_lamps
                 ecu_sensors     (guards' own timers)
                 ecu_safety, guards
 ```
+
+These are the code's values since KOEL's DSM sheet was followed
+(decisions log 59 and 60). `docs/equations.md` §11 gives the same in
+mathematical form.
 
 ### 6.1 Debounce and heal (`ecu_deb`, one per fault)
 
@@ -543,31 +547,54 @@ active  (act = 1):  n = cond ? 0 : n + 1;      act -> 0 when not cond and n + 1 
 ```
 
 A fault must hold continuously for T_deb to set and be gone continuously
-for T_heal to heal. Battery and coolant also have hysteresis: once active,
-the threshold moves to the return level.
+for T_heal to heal. With T_heal = 0 it heals on the first tick without
+its condition: all but the EGR checks and the coolant level heal at
+once. Battery and coolant also have hysteresis: once active, the
+threshold moves to the return level (in brackets below).
 
-### 6.2 The 14 diagnoses (`ecu_diag`)
+### 6.2 The 18 diagnoses (`ecu_diag`)
 
-EGR faults are checked only while running, with the bridge enabled and
-the battery 10-15 V. The EGR current is filtered first:
-`i_f = i_f + 0.05 * (i - i_f)` (about 20 ms).
+"Ignition on" is any state but OFF; "stopped" is no crank edge for 1 s;
+"sensor OK" is a sensor with no fault code (section 6.3). The battery
+checks run only where the battery is measured (1 V or more).
 
-| # | SPN/FMI | Fault | Condition | Set / heal |
-|---|---|---|---|---|
-| 1 | 2791/5 | EGR open circuit | abs(duty) > 20 %; filtered current <= 0.1 A | 200 / 130 ms |
-| 2 | 2791/0 | EGR stuck open | abs(duty) < 5 %; position > 35 % | 1 s / 200 ms |
-| 3 | 2791/7 | EGR stuck shut | duty >= 90 %; position < 35 % | 1 s / 200 ms |
-| 4 | 1347/5 | Metering valve open circuit | reading valid; d x V_bat / 6.91 > 0.25 A; i_mu < 0.05 A | 500 ms / 0 |
-| 5 | 1347/6 | Metering valve overcurrent | i_mu > 3.0 A | 500 ms / 0 |
-| 6 | 157/7 | Rail not following | running; sensor OK; abs(p_set - p) > 150 bar and > 25 % of p_set | 2 s / 1 s |
-| 7 | 190/16 | Speed high (warning) | running; rpm > 1590 | 2 s / 1 s |
-| 8 | 190/8 | Speed signal lost | ignition on; stopped; oil > 200 kPa | 2 s / 0 |
-| 9 | 100/2 | Oil pressure implausible | ignition on; stopped; 100 < oil <= 200 kPa | 2 s / 0 |
-| 10 | 168/16 | Battery high | ignition on; V_bat > 15.0 V (14.5 V once active) | 10 s / 0 |
-| 11 | 168/18 | Battery low | running only; V_bat < 9.5 V (10.0 V once active) | 10 s / 0 |
-| 12 | 110/16 | Coolant hot | ignition on; sensor OK; > 100 degC (98 once active) | 2 s / 0 |
-| 13 | 110/0 | Coolant too hot (stop) | ignition on; sensor OK; > 104 degC (102 once active) | 2 s / 0 |
-| 14 | 111/18 | Coolant level low | ignition on; pin 43 open | 5 s / 1 s |
+EGR faults are checked only while running, with the stall guard not
+holding the bridge off and the battery 10-15 V. The EGR current is
+filtered first: `i_f = i_f + 0.05 * (i - i_f)` (about 20 ms).
+
+| # | SPN/FMI | Fault | Condition | Set / heal | Stops the set |
+|---|---|---|---|---|---|
+| 1 | 2791/5 | EGR open circuit | abs(duty) > 20 %; filtered current <= 0.1 A | 200 / 130 ms | no |
+| 2 | 2791/0 | EGR stuck open | position sensor OK; abs(duty) < 5 %; position > 35 % | 1 s / 200 ms | no |
+| 3 | 2791/7 | EGR stuck shut | position sensor OK; duty >= 90 %; position < 35 % | 1 s / 200 ms | no |
+| 4 | 1347/5 | Metering valve open circuit | reading valid; d x V_bat / 6.91 > 0.25 A; i_mu < 0.05 A | 500 ms / 0 | **yes** |
+| 5 | 1347/6 | Metering valve overcurrent | reading valid; i_mu > 3.0 A | 500 ms / 0 | **yes** |
+| 6 | 157/7 | Rail not following | running; sensor OK; abs(p_set - p) > 150 bar and > 25 % of p_set | 2 s / 0 | **yes** |
+| 7 | 190/16 | Speed high (warning) | running; rpm > 1590 | 4 s / 0 | no |
+| 8 | 190/8 | Speed signal lost | ignition on; stopped; oil sensor OK; oil > 200 kPa | 4 s / 0 | **yes** |
+| 9 | 100/2 | Oil pressure before cranking | waiting to crank (WAIT); stopped; oil sensor OK; 100 < oil <= 200 kPa | 500 ms / 0 | **yes** |
+| 10 | 168/16 | Battery high | ignition on; V_bat > 15.0 V (14.5 V) | 10 s / 0 | no |
+| 11 | 168/18 | Battery low | running only; V_bat < 9.5 V (10.0 V) | 10 s / 0 | no |
+| 12 | 110/16 | Coolant hot | ignition on; sensor OK; > 100 degC (98) | 2 s / 0 | no |
+| 13 | 110/0 | Coolant too hot | ignition on; sensor OK; > 104 degC (102) | 2 s / 0 | **yes** |
+| 14 | 111/18 | Coolant level low | ignition on; pin 43 open | 5 s / 1 s | no |
+| 15 | 190/1 | Underspeed (stop) | armed as the underspeed warning (6.4); rpm <= 1310 | 4 s / 0 | **yes** |
+| 16 | 158/0 | ECU voltage high | ignition on; V_bat > 15 V | 5 s / 0 | **yes** |
+| 17 | 158/1 | ECU voltage low | running only; V_bat < 10 V | 5 s / 0 | **yes** |
+| 18 | 970/31 | Stop switch held | ignition on; pin 25 closed, then held until the ignition goes off | 2.5 s / 0 | **yes** |
+
+Where the times come from (`diag.c`): the sheet's for 1, 4, 5, 7-9, 12,
+13 and 15-18; this set's DSE's for 10 and 11; chosen here for 2 and 3
+(1 s), 6 (2 s) and 14 (5 s, past sloshing). The thresholds are this
+set's DSE's for the battery (10, 11) and for 1310 rpm (15), and the
+owner's for the coolant (decisions log 35). Two differ from the sheet,
+with evidence (decisions log 60): 157/7 is held 2 s, not the sheet's
+0.5 s, which stored false faults in 3 of 19 scenarios; and overspeed
+trips at once (6.4), where the sheet waits 4 s.
+
+Two consequences of the sheet: the 25 kVA DSE's battery-low warning
+(9.5 V, 10 s) now comes after the sheet's 10 V stop (17, 5 s); and a
+30 kW overload, about 1190 rpm, now stops the set through 15.
 
 ### 6.3 Sensor faults (`ecu_sensors`)
 
@@ -582,24 +609,39 @@ While set, the sensor reads its default (5.1). The code goes out on the
 sensor's own SPN: coolant 110, oil 100, rail 157, boost 102, EGR
 position 27, charge air 105.
 
+Three sensors' faults stop the set, so their codes pass one more
+debounce in `ecu.c` before they are reported, as the sheet's delays:
+
+| Sensor | Extra debounce | Reported after | Stops the set |
+|---|---|---|---|
+| Coolant 110/3, /4; oil 100/3, /4 | 1900 ms | 2 s | **yes** |
+| Rail 157/3, /4 | 400 ms | 0.5 s | **yes** |
+| Boost, EGR position, charge air | none | 100 ms | no |
+
 ### 6.4 Trips and guards
 
-`ecu_safety`, every tick (overspeed also on every crank tooth):
+Trips: SHUTDOWN at once, checked every tick (overspeed and sync also on
+every crank tooth):
 
 ```
 OVERSPEED     if rpm > 1650                 (below the DSE's 1680 / 1710 rpm trips)
 SYNC LOST     if running and crank fault    (no tooth for 50 ms, or a wrong gap)
 IGNITION OFF  if ignition = 0
+STOP SWITCH   if pin 25 closed              (970/31 too, if held 2.5 s: 6.2)
+BOOST         the boost over-voltage guard below
 ```
+
+At a trip every pending injection is cancelled, the metering valve gets
+its closing duty, and the EGR duty goes to 0.
 
 | Guard | Condition | Time | Result |
 |---|---|---|---|
-| `ecu_boostg` | 100 V rail > 106 V | 20 ms | 520192 high severe: boost off, SHUTDOWN |
-| `ecu_boostm` | rail > 104 V | 2 s | Warning |
-| `ecu_boostm` | rail < 80 V while running | 500 ms | Warning |
-| `ecu_egrg` | EGR current > 5 A | 1.5 s | Coast, cool 5 s, retry; fault after 3 tries |
-| `ecu_wifg` | Water in fuel | 2 s (2 s to clear) | WIF fault (amber) |
-| `ecu_underg` | rpm < 1350, armed in RUN once the governor's setpoint has ramped up to its target (else every start would raise it) | 3 s | 190 low (amber); clears above 1400 rpm for 1 s |
+| `ecu_boostg` | 100 V rail > 106 V | 20 ms | 520192/0: boost off, SHUTDOWN, latched until the next ignition cycle |
+| `ecu_boostm` | rail > 104 V | 2 s (2 s to clear) | 520192/16, warning |
+| `ecu_boostm` | rail < 80 V while cranking or running | 500 ms (500 ms to clear) | 520192/18, warning |
+| `ecu_egrg` | EGR current > 5 A, counted up and down | 1.5 s | 2791/6; coast, cool 5 s, retry; off for good after 3 stalls |
+| `ecu_wifg` | Water in fuel | 2 s (2 s to clear) | 97/31, warning |
+| `ecu_underg` | rpm < 1350, armed in RUN once the governor's setpoint has ramped up to its target (else every start would raise it) | 4 s | 190/18, warning; clears above 1400 rpm for 1 s |
 
 ### 6.5 Lamps (`ecu_lamps`)
 
@@ -607,8 +649,23 @@ Every active fault sits in a table of up to 16 (what DM1 sends). The
 lamps byte is an OR over it:
 
 ```
-lamps = OR over faults of:  RED | PROTECT  if the fault is 190/0, 636/any, 520192 severe or 110/0
+lamps = OR over faults of:  RED | PROTECT  if the fault stops the set (the list below)
                             AMBER          otherwise
+```
+
+The faults that stop the set, one table in `safety.c` and in
+`ecu_lamps`, 18 entries:
+
+```
+190/0 overspeed, 190/1 underspeed, 190/8 speed signal
+636/any crank position lost
+520192/0 boost rail over-voltage
+110/0 coolant too hot, 110/3, 110/4 its sensor
+100/2 oil before cranking, 100/3, 100/4 its sensor
+157/3, 157/4 rail sensor, 157/7 rail not following
+1347/any metering valve
+158/0, 158/1 ECU voltage
+970/31 stop switch held
 ```
 
 | Lamp | Bit | DSE4522 reaction |
@@ -617,9 +674,12 @@ lamps = OR over faults of:  RED | PROTECT  if the fault is 190/0, 636/any, 52019
 | AMBER | 0x04 | Warning; the engine keeps running |
 | RED | 0x10 | Shows red |
 
-Only overspeed, loss of crank position, boost overvoltage and coolant over
-104 degC shut the set down. The coolant shutdown is the ECU's job because
-this set's DSE coolant alarms are at 150 / 200 degC (decisions log 35).
+Every fault in the sheet that stops the engine, and that this ECU can
+detect, is now red + PROTECT (decisions log 60). Coolant over 104 degC
+is the ECU's to stop because this set's DSE coolant alarms are at
+150 / 200 degC (decisions log 35). The sheet's 608/13 needs the start
+request only the DSE has, and the genset controller's own rows stay the
+DSE's.
 
 ---
 

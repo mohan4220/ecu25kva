@@ -23,7 +23,7 @@ and Embedded Coder licence and run `./verify.sh --matlab` again.
  cyl_event_isr             cyl_event_isr    ecu_soi, ecu_injdur
  one_ms_task               one_ms_task      ecu_sensors, ecu_safety, ecu_mode, ecu_gov,
                                             ecu_railset, ecu_rail, six guards,
-                                            ecu_diag + 14 x ecu_deb (Protect -> DSE)
+                                            ecu_diag + 18 x ecu_deb (Protect -> DSE)
  twenty_ms_task            twenty_ms_task   Set PGNs (ecu_j1939), send EEC1
  five_hundred_ms_task      ...              send EFL/P1
  one_sec_task                               send ET1, the engine-hours count

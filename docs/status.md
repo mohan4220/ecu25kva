@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 17 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–64).
+here"); every change since September is in `docs/decisions-log.md` (§1–65).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **33**, 603 pages (Work Step 1 added 25 Nov; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **33**, 605 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1083,8 +1083,8 @@ GitHub.
   plant, the board's scaling, every controller and table, the diagnoses,
   the CAN scaling and the loop analysis in mathematical form, each
   naming its file. `build_pdf.py` now draws TeX equations (mathtext).
-  `work-step-1.md` §6 is older than the sheet's stops (§59–60); this
-  document has the current timings.
+  `work-step-1.md` §6 was older than the sheet's stops (§59–60); it is
+  now updated (§65).
 - **A Simulink model of the chip** (§64): `model/mcu/mcu_g474.slx`, on the
   STM32 Microcontroller Blockset, is the STM32G474VET6 with the board's
   pins (three ADCs, the ignition and stop inputs, LED, watchdog kick,
@@ -1094,6 +1094,9 @@ GitHub.
   code waits for the owner to run `stm32setup` and install STM32CubeMX
   6.12.0; open the `.ioc` once in CubeMX first. `docs/mcu-model-guide.md`
   lists the points to note.
+- **Work Step 1's diagnosis section updated** (§65): `docs/work-step-1.md`
+  §6 now has the 18 diagnoses, their timings, the sensor stops and the
+  18-entry stops table, as the code since §59–60.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the

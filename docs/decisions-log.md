@@ -4226,6 +4226,29 @@ build.
 
 ---
 
+## 65. Work Step 1's diagnosis section brought up to date (17 December)
+
+§63 found that `docs/work-step-1.md` §6 (25 November) predated §59–60;
+the owner asked for it to be updated. It now has the code's values,
+each checked in the C (`diag.c`, `safety.c`, `safety.h`, `sensors.h`,
+`ecu.h`, `ecu.c`):
+- 18 diagnoses, not 14, each marked whether it stops the set. The new
+  ones are 190/1, 158/0, 158/1 and 970/31.
+- 190/16 and 190/8 at 4 s; 100/2 at 0.5 s and only before cranking; the
+  underspeed warning at 4 s.
+- Everything heals at once except the EGR checks and the coolant level.
+- The extra debounce for the sensors whose faults stop the set:
+  coolant and oil 2 s, rail 0.5 s.
+- The stop switch among the trips. The boost-low guard runs while
+  cranking or running, not only running.
+- The 18-entry stops table.
+
+Where each time comes from is stated from `diag.c`'s comments. The
+model README's top diagram also said "14 x ecu_deb"; it is 18. Nothing
+in the firmware, the models or the tests changes.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a
