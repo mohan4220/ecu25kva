@@ -162,9 +162,40 @@ MD_EXT = ["tables", "fenced_code", "sane_lists", "attr_list", "def_list",
 TASK = re.compile(r"<li>\s*\[([ xX])\]\s*")
 STRIKE = re.compile(r"~~(.+?)~~", re.S)
 
+# GitHub (CommonMark) starts a list straight after a line of text, as in
+# "**Found:**" followed by "- one"; python-markdown wants a blank line
+# first and otherwise prints the items as running text in the paragraph.
+# Give it the blank line. Only a bullet or a "1." at the margin starts a
+# list here, as in CommonMark, and only when the block holds no list item
+# yet (a second item, or one after a wrapped line of the first, is not a
+# new list). Inside a block quote the same holds after the "> ". Code
+# fences, the math ones too, are left alone.
+LIST_START = re.compile(r"(?:[-*+]|1[.)])[ \t]")
+QUOTED = re.compile(r"((?:>[ \t]?)*)(.*)")
+
+
+def list_breaks(text):
+    out, fence, in_list, prev = [], False, False, ("", "")
+    for line in text.split("\n"):
+        quote, rest = QUOTED.match(line).groups()
+        if line.lstrip().startswith("```"):
+            fence = not fence
+        elif not fence:
+            if not rest.strip():
+                in_list = False
+            elif LIST_START.match(rest):
+                if not in_list and prev[1].strip() and prev[0].strip() == quote.strip():
+                    out.append(quote.rstrip())
+                in_list = True
+        out.append(line)
+        prev = (quote, rest)
+    return "\n".join(out)
+
 
 def md_to_body(text):
-    """Markdown to an HTML fragment, with the two missing inline forms."""
+    """Markdown to an HTML fragment, with the two missing inline forms
+    and lists started as GitHub starts them."""
+    text = list_breaks(text)
     text = STRIKE.sub(lambda m: f"<del>{m.group(1)}</del>", text)
     text, drawn = math_out(text)
     body = markdown.markdown(text, extensions=MD_EXT)

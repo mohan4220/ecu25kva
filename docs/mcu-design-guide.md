@@ -778,7 +778,9 @@ the clamp holds 4.3 V and the 1 kΩ limits the pad's current to 0.4 mA.
 2. **NTC with a pull-up** (coolant pin 33, charge-air temperature pin
    79): 2.49 kΩ 0.1 % from 5V_SENSOR_A to the pin, the NTC to ground,
    then a 100k/160k divider (same 0.615 gain, a 260 kΩ load the firmware
-   removes exactly) **[V]** `check_io.py`, decisions log §33.
+   removes exactly) **[V]** `check_io.py`, decisions log §33. EGR position
+   (pin 37) is a potentiometer: its wiper goes through the same 100k/160k
+   with no pull-up **[V]** decisions log §36.
 3. **Difference amplifier INA592, gain ½** (boost pressure pin 41, oil
    pressure pin 80): it measures the signal minus its own return pin
    (34 or 36).
@@ -797,9 +799,9 @@ of return current that is 1 mV over a good harness (0.1 Ω) and 10 mV,
 "394 times better" figure was simulated with a return that does not
 carry the sensors' current. **[R]** Re-run `sensor_differential.cir` with the
 0 Ω tie and the sensors' real supply currents. **[M]** The boost
-sensor's supply current (Bosch 0 281 006 102 data). The layout guide's
-line "SGND_34 and SGND_36 are not ground" predates §33 and should be
-updated.
+sensor's supply current (Bosch 0 281 006 102 data). (The layout guide's
+line "SGND_34 and SGND_36 are not ground", older than §33, was corrected
+in §68.)
 
 **If it fails.** A wire open or shorted puts the pin outside 0.2–4.8 V
 (0.1 V for the coolant). After 100 ms the reading is replaced by a safe
@@ -1976,8 +1978,8 @@ Each is new unless a source is given.
 
 | # | Finding | Kind | What to do |
 |---|---|---|---|
-| 1 | The schematic guide (§2 table, §4.6) says coolant, charge-air temperature and EGR position use INA592 amplifiers. Since decisions log §33 they are dividers (100k/160k, the NTCs with a 2.49 kΩ pull-up); `check_io.py` confirms the board | document out of date | **[R]** correct `docs/schematic-guide.md` |
-| 2 | The layout guide §4 says "SGND_34 and SGND_36 are not ground"; since §33 they are tied to ground by R633/R634 | document out of date | **[R]** correct `docs/layout-guide.md` §4 |
+| 1 | The schematic guide (§2 table, §4.6) says coolant, charge-air temperature and EGR position use INA592 amplifiers. Since decisions log §33 they are dividers (100k/160k, the NTCs with a 2.49 kΩ pull-up); `check_io.py` confirms the board | document out of date | corrected the same day (decisions log §68) |
+| 2 | The layout guide §4 says "SGND_34 and SGND_36 are not ground"; since §33 they are tied to ground by R633/R634 | document out of date | corrected the same day (§68) |
 | 3 | With that tie, the INA592 channels no longer reject the drop along the shared return wire (section 4.7) | **[I]** | **[R]** re-simulate `sensor_differential.cir` with the tie; **[M]** the sensors' supply currents |
 | 4 | Bring-up step 3.3 checks VBAT_MON (PB12), which the firmware does not read; the firmware's battery is PA0 | procedure gap | **[R]** add PA0 to step 3.3 |
 | 5 | No injector fault becomes a DTC (open coil, over-current are counters only) | firmware gap | **[R]** add injector diagnoses |
@@ -2298,16 +2300,14 @@ cost:
 2. **The prototype's MCU is an 85 °C part** (section 2.1).
 3. **Nothing is saved if DBANK is clear:** read the option bytes (2.5, 11.1).
 4. **No injector diagnosis reaches the operator** (7.1).
-5. **Two documents are out of date:** the schematic guide's INA592 lines
-   and the layout guide's SGND line (13.2, items 1–2).
-6. **The return-wire drop** on the two INA592 channels is no longer
+5. **The return-wire drop** on the two INA592 channels is no longer
    rejected (4.7).
-7. **The bring-up checks PB12 where the firmware reads PA0** (4.6).
-8. **Unmeasured:** `tick_max_cycles`, the stack, the start-up time, the
+6. **The bring-up checks PB12 where the firmware reads PA0** (4.6).
+7. **Unmeasured:** `tick_max_cycles`, the stack, the start-up time, the
    STM32's input thresholds (9.3, 14.2, 9.6, 13.2).
-9. **The chip build may fuse multiply-adds** where the proof does not (13.2, item 8).
-10. **Undefined functions:** the buzzer, sync, diagnosis request, two
-    inputs (3.3).
+8. **The chip build may fuse multiply-adds** where the proof does not (13.2, item 8).
+9. **Undefined functions:** the buzzer, sync, diagnosis request, two
+   inputs (3.3).
 
 ### J. Twenty technical questions
 

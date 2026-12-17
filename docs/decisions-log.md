@@ -4369,6 +4369,48 @@ No firmware, model or test changed, so `verify.sh` was not rerun.
 
 ---
 
+## 68. Two guides brought up to §33, and lists in the PDFs (17 December)
+
+The owner asked for the two out-of-date documents found in §67 to be
+corrected, and for the PDF builder to print lists properly.
+
+**The schematic guide and the layout guide:**
+- `docs/schematic-guide.md`, §2's input table: coolant temperature is an
+  NTC with a 2.49k pull-up to 5V_SENSOR_A, then 100k/160k (§33); EGR
+  position a potentiometer wiper on 100k/160k (§36); oil and boost
+  pressure INA592, gain 1/2. Charge-air temperature (pin 79, PC1,
+  `v_bts`, `ecu_sensaux`, J1939 IC1), added in §33, had no row: it has
+  one now. §4.6 says the same, and that the returns 34 and 36 are tied to
+  ground by R633 and R634.
+- `docs/layout-guide.md` §4: "SGND_34 and SGND_36 are not ground" is now
+  "tied to ground by the 0 Ω links R633 and R634, at the connector side",
+  each still routed with its signal as a pair to its INA592 (U601 boost
+  pressure, U604 oil pressure).
+- Checked against the sheet's generator (`gen_sheet_sensors_analog.py`)
+  and the schematic itself: R633 and R634 are the 0 Ω ties, U601 and U604
+  the only INA592s; U602, U603 and U605 are gone.
+
+**Lists in the PDFs.** GitHub starts a list straight after a line of
+text ("**Found:**" then "- one"); Python-Markdown wants a blank line first
+and otherwise prints the items as running text. 237 lists in 24 of the
+bible's documents printed that way, two of them inside block quotes.
+`build_pdf.py`'s new `list_breaks` supplies the blank line before
+`markdown` runs, as CommonMark would read it: a bullet or a "1." at the
+margin (after any "> "), only when its block has no list item yet, never
+inside a code fence. Every document's HTML was compared before and after:
+the words, in order, are identical in all 33 sources, as are the code
+blocks, tables and quotes; the glued lists went from 237 to 0 and the
+printed list items from 1330 to 2342. The schematic guide's PDF uses the
+same function.
+
+**Not changed:** lists nested with two spaces (349 sub-items in 12
+documents) print as items of the outer list, because Python-Markdown
+nests only at four. GitHub nests them. Reported, not fixed.
+
+No firmware, model or test changed, so `verify.sh` was not rerun.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

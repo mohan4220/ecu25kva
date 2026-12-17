@@ -89,7 +89,7 @@
   Run them on L1/L4 copper to that point, then via into L2 there. Don't drop them into L2 next to the part.
 - **Which pins are battery ground: open.** The schematic has J1001 pins 1 and 2 (`G_G_B_AT1/2`) **unconnected**: the OEM wiring diagram shows no battery negative. Pins 1–2 are the assumption (`HOUSING["ground_pins"]`). The continuity check (inspection brief 5.1) settles it. **Leave room for a wide GND connection to two of the six large pins.**
 - **The sensor grounds** (SGND pins 8, 30 and 44, tied to GND on the schematic) join the plane **at their own front ends**, away from the power join.
-- **SGND_34 and SGND_36 are not ground.** They go to the INA592 difference amplifiers' negative inputs, which is the whole point of `sensor_differential.cir`. Route each with its signal, as a pair.
+- **SGND_34 and SGND_36 are tied to ground** by the 0 Ω links R633 and R634, at the connector side (decisions log §33): the boost, coolant, charge-air, oil and EGR position sensors' supply currents return through them. Each still feeds the negative input of an INA592 (boost pressure U601, oil pressure U604), so route each with its signal, as a pair, from the connector pin to the amplifier.
 
 ## 5. Block by block
 

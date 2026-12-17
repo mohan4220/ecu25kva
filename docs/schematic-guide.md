@@ -56,11 +56,12 @@ are the prototype's.
 
 | Signal | Pin | Front end (sheet) | MCU pin | `ecu_io` | Used by |
 | --- | --- | --- | --- | --- | --- |
-| Coolant temperature | 33 (return 34) | INA592, gain 1/2 (sensors) | PC2, ADC2 | `v_clt` | `ecu_sensors` → J1939 ET1 |
-| Oil pressure | 80 (36) | INA592 (sensors) | PC4, ADC2 | `v_oil` | `ecu_sensors` → J1939 EFL/P1 |
+| Coolant temperature | 33 (return 34) | NTC: 2.49k pull-up to 5V_SENSOR_A, then 100k/160k (sensors) | PC2, ADC2 | `v_clt` | `ecu_sensors` → J1939 ET1 |
+| Charge-air temperature | 79 (34) | NTC: 2.49k pull-up to 5V_SENSOR_A, then 100k/160k (sensors) | PC1, ADC2 | `v_bts` | `ecu_sensaux` → J1939 IC1 |
+| Oil pressure | 80 (36) | INA592, gain 1/2 (sensors) | PC4, ADC2 | `v_oil` | `ecu_sensors` → J1939 EFL/P1 |
 | Rail pressure | 35 (08) | 10k/16k ratiometric (sensors) | PC5, ADC2 | `v_rail` | `ecu_sensors` → `ecu_rail` |
-| Boost pressure | 41 (34) | INA592 (sensors) | PC0, ADC2 | `v_boost` | `ecu_sensors` |
-| EGR position | 37 (36) | INA592 (sensors) | PC3, ADC2 | `v_egr` | `ecu_sensors` → `ecu_egrpos` |
+| Boost pressure | 41 (34) | INA592, gain 1/2 (sensors) | PC0, ADC2 | `v_boost` | `ecu_sensors` |
+| EGR position | 37 (36) | potentiometer wiper, 100k/160k (sensors) | PC3, ADC2 | `v_egr` | `ecu_sensors` → `ecu_egrpos` |
 | Sensor 5 V | — | 10k/15k (rails) | PB1, ADC3 | `v_5v` | `ecu_sensors` (ratiometric correction) |
 | Battery | 04 | 120k/10k (sensors) | PA0, ADC2 | `v_bat` | `ecu_mucur` (feedforward), fault records |
 | Crank, 60−2 VR | 52 / 74 | zero-cross comparator (speed) | PD4, TIM2 capture | `ecu_crank_edge()` | `crank.c` → rpm → `ecu_safety`, `ecu_mode`, `ecu_gov`, `ecu_spdst` |
@@ -281,9 +282,20 @@ go to the DSE4522 over J1939. A wrong reading is a wrong engine.
 
 - **Rail pressure** uses a 10k/16k divider: 0–5 V becomes 0–3.08 V, and
   the reading is ratiometric to the sensor supply.
-- **Coolant, oil, boost pressure, boost temperature and EGR position**
-  use **INA592 difference amplifiers** (gain 1/2). They measure against
-  their own return pins, 34 and 36, so ground noise cancels.
+- **Boost pressure and oil pressure** use **INA592 difference
+  amplifiers** (gain 1/2, U601 and U604). Each measures against its own
+  return pin, 34 or 36.
+- **The sensor returns 34 and 36 are tied to ground** by 0 Ω links R633
+  and R634 at the connector side: the sensors' supply currents return
+  through them (decisions log §33). What this means for the INA592s'
+  rejection is in the MCU design guide, §4.7.
+- **Coolant and charge-air temperature** (pins 33 and 79) are bare NTCs:
+  a 2.49k 0.1 % pull-up to 5V_SENSOR_A, then 100k/160k, the same 16/26
+  ratio as the rail channel but a 260k load, which the firmware takes out
+  exactly (`NTC_LOAD`). Not the INA592: its 18k ±20 % input would put an
+  open sensor on top of a −40 °C one (decisions log §33).
+- **EGR position** (pin 37) is a potentiometer: its wiper goes through the
+  same 100k/160k, with no pull-up (decisions log §36).
 - Battery dividers (120k/10k), the GCU sync input (22k/10k) and an
   onboard barometer complete the sheet.
 
