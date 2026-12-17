@@ -86,14 +86,14 @@ go to the command window and to a dialog.
 | `ecu_egrpos` | Simulink | EGR valve position PID, derivative on the measurement (`egrp_step`) |
 | `ecu_spdst` | Stateflow | speed states: OFF, IDLE, OPERATING, STEADY; the governor's idle input (`spdst_step`) |
 | `ecu_sensaux` | Simulink | pin 79, charge-air temperature: the coolant's NTC table and front end, its own range fault (`sens_aux_step_1ms`, decisions log 33/34) |
-| `ecu_deb` | Stateflow | a fault's debounce and healing, one chart with an instance per diagnosis: the 14 of `diag.h` (`deb_step`) |
+| `ecu_deb` | Stateflow | a fault's debounce and healing, one chart with an instance per diagnosis: the 18 of `diag.h` (`deb_step`) |
 | `ecu_musup` | Simulink | the metering valve's supervision: trust, coil learning, fallback (`mu_sup_step`, decisions log 34/41) |
 | `ecu_muclose` | Simulink | the closed-valve duty on the learned coil (`mu_close_duty`) |
 | `ecu_lamps` | Simulink | which faults light Protect (`fault_lamps`) |
 | `ecu_crank` | Simulink | the 60-2 crank decoder and the cam-wheel learning (`crank_edge`, `crank_cam`, `crank_poll`, decisions log 39/41) |
 | `ecu_crankrd` | Simulink | rpm, angle, next angle and us per degree from the decoder's state |
 | `ecu_egrtgt` | Simulink | the EGR target position by fuel, from `actuate.c`'s table (zeros until the emissions calibration) |
-| `ecu_diag` | Simulink | the 14 diagnosis conditions and the coolant protection: EGR, metering valve, rail, speed, oil, battery 15.0 / 9.5 V, coolant 100 / 104 °C, coolant level (`diag_cond`, decisions log 40) |
+| `ecu_diag` | Simulink | the 18 diagnosis conditions and the coolant protection: EGR, metering valve, rail, speed, oil, battery 15.0 / 9.5 V, coolant 100 / 104 °C, coolant level, underspeed stop at 1310 rpm, ECU voltage 15 / 10 V, the stop switch (`diag_cond`, decisions log 40, 60) |
 
 They have no rate of their own (sample-time independent). They take the
 rate of whatever task calls them.
