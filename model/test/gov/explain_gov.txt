@@ -1,0 +1,46 @@
+picture: C:\Users\jj1001000\ecu25kva\model\test\gov\ecu_gov.png
+
+-- the worked example (by hand | the model)
+PASS  RUN entry at 450 rpm, 30 mg: the model = govern.c's arithmetic at all 2200 ticks
+PASS  first tick: setpoint 450 + 0.5 = 450.5 rpm [model 450.5]
+PASS  first tick: fuel 30 + 2 x 0.5 x 0.001 + 0.5 x 0.5 = 30.251 mg (bumpless) [model 30.251]
+PASS  after 1 s: setpoint 450 + 0.5 x 1001 = 950.5 rpm (500 rpm/s) [model 950.5]
+PASS  setpoint reaches 1500 rpm at tick 2100, t = (1500 - 450) / 500 = 2.099 s [model 2.099]
+PASS  the same, with no ramp: the model = govern.c's arithmetic at all 10 ticks
+PASS  no ramp: error 1050 rpm, P part 525 mg, fuel held at the 45 mg limit [model 45]
+PASS  10 rpm low for 1 s, then 10 rpm high: the model = govern.c's arithmetic at all 2000 ticks
+PASS  first tick: error 10 rpm; I 34 + 2 x 10 x 0.001 = 34.02; fuel 34.02 + 0.5 x 10 = 39.02 mg [model 39.02]
+PASS  the setpoint stays at 1500 rpm (already there)
+PASS  fuel reaches 45 mg at t = 0.299 s: 34 + 0.02 x k + 5 = 45, k = 300 [model 0.299]
+PASS  the I part reaches its 45 mg clamp at t = 0.549 s (k = 550) [model 0.549]
+PASS  at 1 s the speed is 10 rpm high: fuel 45 - 0.02 - 5 = 39.98 mg at once [model 39.98]
+PASS  without the clamp the I part would have reached 34 + 20 = 54 mg [model 54.0005]
+PASS  without the clamp the fuel stays at 45 mg until t = 1.200 s: 0.2 s of full fuel with the speed already high [model 1.2]
+picture: C:\Users\jj1001000\ecu25kva\model\test\gov\gov_windup.png
+PASS  droop on, 34 mg, 1440 rpm: the model = govern.c's arithmetic at all 1000 ticks
+PASS  droop: at 34 mg the target is 1500 x (1 - 0.04) = 1440 rpm; held there, the fuel stays 34 mg [model 34]
+PASS  droop on, 17 mg, 1470 rpm: the model = govern.c's arithmetic at all 1000 ticks
+PASS  droop: at 17 mg the target is 1500 x (1 - 0.02) = 1470 rpm [model 17]
+PASS  idle for 1 s from 700 rpm, then rated: the model = govern.c's arithmetic at all 2100 ticks
+PASS  idle: the setpoint stops at 1000 rpm at t = 0.599 s [model 0.599]
+PASS  idle: and stays there while idle is on
+PASS  idle off at 1 s: the setpoint ramps on, 1500 rpm at t = 1.999 s [model 1.999]
+
+-- closed loop: the governor and the engine's speed equations (20 kW on at 1 s, off at 4 s)
+start: 1500.0 rpm, 4.081 mg (friction alone: 19 N m / 4.655 N m per mg = 4.081 mg)
+isochronous: dip to 1444.3 rpm at 0.149 s after the step; back inside +/-15 rpm 0.385 s after it
+isochronous: under load 1500.0 rpm, 34.47 mg; after the load comes off, up to 1554.2 rpm at 0.154 s, back in 0.621 s
+PASS  isochronous fuel under 20 kW 34.47 mg: (19 + 141.5) N m / 4.655 = 34.47 mg [model 34.4713]
+PASS  isochronous: back at 1500 rpm under load (the I part removes the error) [model 1500]
+droop: no load 1492.8 rpm, 4.072 mg; 20 kW 1437.0 rpm (4.20 % below 1500; 3.72 % of 1500 below no load), 35.73 mg
+droop: dip to 1397.3 rpm at 0.288 s after the step; after the load comes off, up to 1531.5 rpm
+PASS  droop: no load at 1492.8 rpm (by hand 1500 x (1 - 0.04 x 4.07 / 34) = 1492.8) [model 1492.81]
+PASS  droop: settles at 1437.0 rpm under 20 kW (by hand 1437: the load needs 35.7 mg there) [model 1436.95]
+picture: C:\Users\jj1001000\ecu25kva\model\test\gov\gov_loop.png
+
+-- code generation
+PASS  ecu_gov.c generated again = firmware/gen/ecu_gov/ecu_gov.c (stamp lines aside)
+PASS  ecu_gov.h generated again = firmware/gen/ecu_gov/ecu_gov.h (stamp lines aside)
+PASS  ecu_gov_private.h generated again = firmware/gen/ecu_gov/ecu_gov_private.h (stamp lines aside)
+PASS  ecu_gov_types.h generated again = firmware/gen/ecu_gov/ecu_gov_types.h (stamp lines aside)
+PASS  the governor's C uses no double precision

@@ -4249,6 +4249,56 @@ in the firmware, the models or the tests changes.
 
 ---
 
+## 66. One model taught in full: the speed governor (17 December)
+
+The owner asked for a Simulink model to be analysed and taught from the
+basics: its objective and importance, the signal flow, how to build it,
+every block, the mathematics, a numerical example, simulation, practical
+use, code generation, and testing; then a summary, five engineering and
+five interview questions, and text for a presentation, with nothing
+assumed that the model does not show. No model came with the request;
+asked which, the owner chose the governor, `ecu_gov`, as a PDF guide.
+
+- **`docs/governor-model-guide.md`** (`docs/pdf/00c6-governor.pdf`, in
+  the bible) follows the request's eleven sections and four endings.
+  Where the model cannot say (the gains on the engine, the assumed
+  45 / 34 mg and 4 %, the execution time on the chip), it says so.
+- **`model/explain_gov.m`** makes the guide's three pictures and checks
+  its numbers, 32 checks: each worked-example number by hand against the
+  model (bumpless start 30.251 mg, setpoint 450.5 then 950.5 rpm, 1500
+  at 2.099 s; 45 mg without the ramp; a 10 rpm dip 39.02 mg, the limit
+  at 0.299 s, the integral's clamp at 0.549 s, 39.98 mg on the first
+  tick high; droop 1440 / 1470 rpm; idle 0.599 / 1.999 s); the model
+  against `govern.c`'s arithmetic in single precision at every tick; a
+  closed loop with the whole model's engine speed equations; and the C
+  generated again, identical to `firmware/gen/ecu_gov` apart from the
+  stamp lines, with no double precision. Made to fail on purpose (one
+  hand number changed, the reference's P gain × 1.001): 4 checks failed
+  and it ended in an error; restored byte for byte, all 32 pass. The
+  test set-ups live in a temporary folder; nothing in `model/` or
+  `firmware/` changes.
+- The back-to-back test, rerun: the governor's generated C against
+  `govern.c` over 2,000,000 ticks, largest difference 0.
+
+**Found while building it:**
+- The governor with only the engine's speed equations (no crank sensor,
+  rail or injection) answers 20 kW exactly as the whole model does: dip
+  to 1444.3 rpm 0.149 s after the step, back inside ±15 rpm in 0.385 s,
+  1554.2 rpm on rejection (the whole model: 1444, 0.15 s, 0.38 s, 1554).
+  In simulation the response is the governor's, the fuel's lag and the
+  rotating mass.
+- With the droop switch closed the dip is deeper, 1397.3 rpm: the drooped
+  target falls as the fuel rises, so the error driving the fuel is
+  smaller. Under 20 kW it settles at 1437.0 rpm, 3.7 % (of 1500) below
+  its no-load 1492.8 rpm, as the droop scenario expects (4 ± 1 %).
+- Without the integral's clamp, the 10 rpm example keeps full fuel for
+  0.2 s after the speed has gone high; with it, the fuel falls on the
+  first tick.
+
+No firmware, model or test changed, so `verify.sh` was not rerun.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

@@ -82,6 +82,8 @@ BOOK = [
      "Every equation the ECU computes, its plant, the board's scaling, the CAN scaling, the loops analysed"),
     ("00c5-mcu", "mcu-model-guide.md", "The STM32G474 in Simulink: A Model of the Chip",
      "The prototype's chip as Simulink blocks, generating its whole program; the points to note"),
+    ("00c6-governor", "governor-model-guide.md", "The Speed Governor Model, ecu_gov: How It Works and How It Was Built",
+     "One model taught in full: purpose, signal flow, every block, the arithmetic checked, simulation, C, tests"),
     ("00d-step1", "work-step-1.md", "Work Step 1: How the ECU Works",
      "The model's flow, the circuit's flow, controller and plant, and every equation with its diagnosis"),
     ("01-handbook", "handbook/index.html", "Field Handbook",

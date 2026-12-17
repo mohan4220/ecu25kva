@@ -59,6 +59,11 @@ To watch one input go through every part, run `trace_input('coolant')`
 step, panel by panel (`docs/simulink-input-guide.md`). To see what the
 governor's two gains do, run `tune_gov`: five runs of the whole model with
 different gains, through a 20 kW step on and off (`docs/pid-tuning.md`).
+To learn one model in full, run `explain_gov`: it draws `ecu_gov`, checks
+the governor guide's worked example against the model and the model
+against `govern.c`'s arithmetic, closes the loop with the engine's speed
+equations, and generates its C again to compare
+(`docs/governor-model-guide.md`; nothing in `model/` changes).
 
 Errors from code generation, the compiler, the image checks or the probe
 go to the command window and to a dialog.

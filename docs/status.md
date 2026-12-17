@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
 **As of 17 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–65).
+here"); every change since September is in `docs/decisions-log.md` (§1–66).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **33**, 605 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **34**, 625 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec; the governor model guide 17 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1097,6 +1097,13 @@ GitHub.
 - **Work Step 1's diagnosis section updated** (§65): `docs/work-step-1.md`
   §6 now has the 18 diagnoses, their timings, the sensor stops and the
   18-entry stops table, as the code since §59–60.
+- **One model taught in full: the governor** (§66):
+  `docs/governor-model-guide.md` explains `ecu_gov` from its purpose to
+  its tests, block by block, with the arithmetic worked by hand; and
+  `model/explain_gov` checks every number in it against the model (32
+  checks), closes the loop with the engine's speed equations (the same
+  20 kW answer as the whole model: 1444 rpm, back in 0.39 s) and
+  generates the C again to compare.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
