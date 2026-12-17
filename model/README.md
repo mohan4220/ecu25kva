@@ -224,3 +224,15 @@ these models' code plus the hand-written C and the STM32 chip layer.
 Flash it with **Flash (ST-LINK)** or **Flash (J-Link)**, or over USB or
 CAN with the service tool (`firmware/stm32/README.md`). It has been
 compiled, linked and checked on the PC; it has not yet run on a board.
+
+## The chip itself: `mcu/mcu_g474.slx`
+
+A separate model of the prototype's STM32G474VET6, built on the STM32
+Microcontroller Blockset: its pins, clock, ADCs and TIM20 PWM as blocks,
+with the board's own pins and scaling. Unlike the models above it
+generates a whole program, `main()` and drivers included, from the
+CubeMX project `mcu/ecu25kva_g474/ecu25kva_g474.ioc`: a bring-up
+program, flashed instead of the ECU firmware. `mcu/mdl_mcu_g474.m`
+builds it and `mcu/test_mcu_g474.m` checks it (35 checks).
+Generating its code needs `stm32setup` and STM32CubeMX 6.12.0 first.
+`docs/mcu-model-guide.md` explains it and lists the points to note.

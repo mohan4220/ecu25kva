@@ -4137,6 +4137,95 @@ stops table.
 
 ---
 
+## 64. A Simulink model of the chip that generates its program (16 December)
+
+The owner asked for a Simulink model of the microcontroller we used,
+which can generate code, with the important points explained. Asked
+which kind, the owner chose a **board model**: the STM32G474VET6 on the
+STM32 Microcontroller Blockset (installed with R2026a), generating a
+complete flashable program for bring-up and learning, separate from the
+ECU firmware.
+
+**What was built** (`model/mcu/`):
+- `mdl_mcu_g474.m` builds `mcu_g474.slx` on the blockset's *STM32G4xx
+  Based* target:
+  - three ADCs, one channel each, every 10 ms: coolant on ADC1 IN8 (PC2),
+    battery on ADC2 IN1 (PA0), the 5 V supply on ADC3 IN1 (PB1);
+  - the ignition (PC10, inverted) and the stop switch (PD10);
+  - the LED blinking at 1 Hz (PB7), and the watchdog kick toggled every
+    5 ms (PC11), as `ecu.c`;
+  - the main relay following the ignition (PD5), and BOOST_DIS held high
+    (PD14);
+  - the metering valve on TIM20 CH4 (PE1) at 1 kHz, its duty an
+    ExportedGlobal parameter, 0 % by default and limited to 0–100 %.
+
+  The readings are named globals for STM32CubeIDE's Live Expressions.
+  Scaling is `board.h`'s, at VDDA = 3.30 V.
+- `ecu25kva_g474/ecu25kva_g474.ioc` is the CubeMX project:
+  - LQFP100, the 8 MHz crystal giving 170 MHz, the HAL time base on TIM6
+    (SysTick is Simulink's scheduler, TIM2 the crank's), LL drivers, no
+    `main()`;
+  - every injector gate, the EGR bridge and the buzzer relay start low,
+    BOOST_DIS high, and the dead-battery pull-downs are disabled.
+- `test_mcu_g474.m` runs 35 checks, and all pass:
+  - the model compiles;
+  - each of the 10 chip blocks has its pin, ADC channel or timer set up
+    for it in the `.ioc`;
+  - the clock and PWM arithmetic (1000.012 Hz, as `board.h`);
+  - the safe pin levels;
+  - the logic simulated in a plain harness (volts, LED, a falling edge
+    every 10 ms, relay, duty limits);
+  - its C has no `double`.
+- `docs/mcu-model-guide.md` (`docs/pdf/00c5-mcu.pdf`, and in the bible)
+  explains the model and lists fifteen points to note.
+
+**Not yet done: generating the board model's code.** The blockset's
+first step stops: "GNU Tools for STM32, CMSIS, CMSIS-DSP tool is not
+installed or registered ... run stm32setup". The owner installs these
+once:
+- `stm32setup`: GNU Tools for STM32 13.2.1, CMSIS and CMSIS-DSP, under
+  Arm's licence;
+- STM32CubeMX 6.12.0, the version this blockset requires, from st.com
+  with an ST sign-in. STM32CubeIDE 2.3.0 is installed but no longer
+  contains CubeMX;
+- STM32CubeProgrammer, to flash.
+
+Then `test_mcu_g474` generates the whole program.
+
+**The `.ioc` is unconfirmed until CubeMX opens it.** It was written from
+ST's own example projects in the blockset (84 of them) and from
+`board.h`. Every key has the form of one in those examples (ADC2's and
+ADC3's as ADC1's), except:
+- `TIM20.Prescaler` and `TIM20.Period`, keys none of them has;
+- the values `ADC_SAMPLETIME_640CYCLES_5`, `S_TIM20_CH4` and
+  `board=custom`, which none of them uses.
+
+These are written from knowledge of CubeMX. The guide lists what to
+check in CubeMX before the first build.
+
+**Found while building:**
+- When the ADC block polls, it returns only the last conversion of a
+  sequence (`stm_adc_ll.c`). Hence one channel per ADC here. The ECU
+  firmware's DMA scans are not affected.
+- The blockset refuses a project whose HAL time base is SysTick, or
+  whose init functions are `static` or not generated.
+- CubeMX keeps a project in a folder of its own name and writes `Core/`
+  and `Drivers/` there; these are now kept out of git.
+- The TPS3850's window makes a fast kick as fatal as none: toggling every
+  1 ms would reset the board.
+- The test's first version checked the blocks against the `.ioc` by
+  looking for System-object blocks. The blockset's blocks are masked
+  subsystems, so it found none and passed with nothing checked. It now
+  finds them by mask type, checks all 10, and fails if the count is not
+  10. Made to fail on purpose (PB7 set as an input in the `.ioc`), it
+  reported exactly that block.
+
+Nothing in the ECU firmware, its models or its tests changes. The
+`verify.sh` gate is unchanged: this model is not part of the flashed
+build.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

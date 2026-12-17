@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
-**As of 15 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–63).
+**As of 17 December 2026.** The current state is this section and §9 ("Resume
+here"); every change since September is in `docs/decisions-log.md` (§1–64).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **32**, 591 pages (Work Step 1 added 25 Nov; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **33**, 603 pages (Work Step 1 added 25 Nov; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1085,6 +1085,15 @@ GitHub.
   naming its file. `build_pdf.py` now draws TeX equations (mathtext).
   `work-step-1.md` §6 is older than the sheet's stops (§59–60); this
   document has the current timings.
+- **A Simulink model of the chip** (§64): `model/mcu/mcu_g474.slx`, on the
+  STM32 Microcontroller Blockset, is the STM32G474VET6 with the board's
+  pins (three ADCs, the ignition and stop inputs, LED, watchdog kick,
+  main relay, BOOST_DIS held high, TIM20 metering PWM). It generates a
+  whole bring-up program from `ecu25kva_g474.ioc`, separate from the ECU
+  firmware. `test_mcu_g474` passes its 35 checks. Generating the board
+  code waits for the owner to run `stm32setup` and install STM32CubeMX
+  6.12.0; open the `.ioc` once in CubeMX first. `docs/mcu-model-guide.md`
+  lists the points to note.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
@@ -1185,6 +1194,11 @@ Updated 23 November 2026, after the owner's part numbers and drawing crops (deci
 ### Needs a person
 - **Routing the PCB:** `docs/layout-guide.md`, once Group 6 replaces the placeholders.
 - **MC33816AE last-time-buy:** a distributor question (fallback path only).
+- **The STM32 tools for the board model** (§64): run `stm32setup` in MATLAB
+  (GNU Tools for STM32 13.2.1, CMSIS, CMSIS-DSP; Arm's licence), install
+  STM32CubeMX 6.12.0 and STM32CubeProgrammer from st.com (ST sign-in).
+  Then open `model/mcu/ecu25kva_g474/ecu25kva_g474.ioc` once in CubeMX
+  (`docs/mcu-model-guide.md` §4) and run `test_mcu_g474`.
 
 ### Next that needs neither
 - **Build the Rust simulator** at ABI 3 (`cargo test`), and rebuild the committed Windows `.exe`.

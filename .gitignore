@@ -30,6 +30,13 @@ model/slprj/
 model/*.slxc
 model/*.autosave
 model/*_ert_rtw/
+model/mcu/slprj/
+model/mcu/*.slxc
+model/mcu/*.autosave
+model/mcu/*_ert_rtw/
+# the STM32 board model: CubeMX writes its project next to the .ioc at each build
+model/mcu/ecu25kva_g474/*
+!model/mcu/ecu25kva_g474/ecu25kva_g474.ioc
 
 firmware/stm32/build/
 

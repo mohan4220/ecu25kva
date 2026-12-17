@@ -80,6 +80,8 @@ BOOK = [
      "What each gain does, the governor tuned on the whole model, and the procedure on the engine"),
     ("00c4-equations", "equations.md", "Equations: The ECU in Mathematical Form",
      "Every equation the ECU computes, its plant, the board's scaling, the CAN scaling, the loops analysed"),
+    ("00c5-mcu", "mcu-model-guide.md", "The STM32G474 in Simulink: A Model of the Chip",
+     "The prototype's chip as Simulink blocks, generating its whole program; the points to note"),
     ("00d-step1", "work-step-1.md", "Work Step 1: How the ECU Works",
      "The model's flow, the circuit's flow, controller and plant, and every equation with its diagnosis"),
     ("01-handbook", "handbook/index.html", "Field Handbook",
