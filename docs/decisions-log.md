@@ -4411,6 +4411,34 @@ No firmware, model or test changed, so `verify.sh` was not rerun.
 
 ---
 
+## 69. The 1 ms tick held to the production chip's budget (18 December)
+
+The owner asked why production runs at 80 MHz and the prototype at
+170 MHz. Each runs as fast as it may: the STM32G474's maximum is 170 MHz;
+the S32K148 runs at 80 MHz in RUN mode, and its 112 MHz HSRUN mode is not
+valid at the 125 °C grade an engine-bay ECU needs (memo 05, the
+datasheet's ordering table). The job is light at either speed, and the
+injection times come from hardware timers, not from the CPU's speed.
+
+**What the difference does matter for.** Bring-up step 2 asked for
+`tick_max_cycles` "well under 170000". A tick that passes that easily
+could still overrun the production chip's 1 ms, which is 80 000 cycles at
+80 MHz. The owner agreed to hold it to **about 40 000 cycles**, a 2×
+margin on the production chip. Cycle counts carry over between the two
+chips only roughly (different flash wait states and caches), so the
+production board is measured again once its firmware exists. Now in
+bring-up step 2 (both builds), `firmware/stm32/README.md`, the comment on
+`tick_max_cycles` in `app_main.c` (a comment only), the MCU design guide
+(§9.3, §12.2, §14.6, §14.10, §15 E) and status.
+
+**Memo 05 corrected.** It said a 667 µs tooth is "~75,000 CPU cycles at
+80 MHz"; that is the count at 112 MHz, and at 80 MHz it is ~53,000. It
+also gave "~28 µs, >2000 cycles" for a tooth at 6000 rpm; 28 µs is one
+crank degree there, and a tooth of a 60-wheel is ~167 µs, >13,000 cycles.
+Its conclusion stands. Corrected in place, with a dated note.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

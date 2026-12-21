@@ -216,10 +216,13 @@ eTPU2's angle-synchronous hardware isn't needed.
 constraint that motivated eTPU2 use in automotive engines. A tooth arriving every
 several hundred microseconds to a few milliseconds is trivial for a Cortex-M4F interrupt
 or a FlexTimer input-capture channel regardless of whether the engine is a genset or a
-car — 667 µs is ~75,000 CPU cycles at 80 MHz, and NVIC latency on a Cortex-M4F is on the
+car — 667 µs is ~53,000 CPU cycles at 80 MHz, and NVIC latency on a Cortex-M4F is on the
 order of 12 cycles (~150 ns at 80 MHz), several thousand times smaller than the interval
 being measured. This was true for automotive engines too, even at 6000 rpm (crank edge
-every ~28 µs at 6000 rpm / 60 teeth — still >2000 CPU cycles). **So the comparison the
+every ~167 µs at 6000 rpm / 60 teeth — still >13,000 CPU cycles). *(Corrected 18 December
+2026, decisions log §69: this read ~75,000, which is the count at 112 MHz, and ~28 µs /
+>2000, which is one crank degree at 6000 rpm, not one tooth. The conclusion stands.)*
+**So the comparison the
 spec makes was never actually close, in either the automotive or the genset case, and
 citing constant-speed operation as what makes it comfortable is not quite the right
 causal story.**

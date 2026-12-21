@@ -23,7 +23,8 @@ static volatile uint32_t reset_at;    /* ms when a requested reset goes ahead; 0
 static uint32_t crank_overcap, cam_overcap, flash_fails;
 static int clock_on_hsi;
 /* For the bench, read with the debugger: the longest tick so far, in CPU
- * cycles (170 per us). It must stay well under 170000. */
+ * cycles (170 per us). The 1 ms budget here is 170000, but the production
+ * S32K148 at 80 MHz has 80000: keep it under about 40000 (decisions log 69). */
 volatile uint32_t tick_max_cycles;
 extern volatile uint32_t ecc_hits;
 

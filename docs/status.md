@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
-**As of 17 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–68).
+**As of 18 December 2026.** The current state is this section and §9 ("Resume
+here"); every change since September is in `docs/decisions-log.md` (§1–69).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **35**, 701 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec; the governor model guide and the MCU design guide 17 Dec) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **35**, 702 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec; the governor model guide and the MCU design guide 17 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1122,11 +1122,19 @@ GitHub.
   text as GitHub does: 237 lists that printed as running text in 24
   documents print as lists. Lists nested with two spaces still print
   flat (349 sub-items in 12 documents).
+- **The tick's limit set for the production chip** (§69): the prototype
+  runs at 170 MHz, the production S32K148 at 80 MHz (its 112 MHz mode is
+  not allowed at the 125 °C grade). `tick_max_cycles` is now held to about
+  40 000, not "well under 170 000", in bring-up step 2, the STM32 README,
+  `app_main.c`'s comment and the MCU design guide. Memo 05's cycle counts
+  corrected (~53,000 per tooth at 80 MHz, not ~75,000).
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
   start-up on a scope (§50); read `tick_max_cycles` on the model build
-  (§54). Read the option bytes: with DBANK clear nothing is saved (§67).
+  (§54): **under about 40 000 cycles**, so the same work fits the
+  production S32K148's 80 000 cycles per ms at 80 MHz with a 2× margin
+  (§69). Read the option bytes: with DBANK clear nothing is saved (§67).
 - **Step 3:** the address claim `18EEFF00` comes first, then EEC1
   (§51–52). Check the crank and cam edges (§55). KOEL's tester reads and
   clears our faults and shows F181 (§57). At 3.3, measure PA0, the

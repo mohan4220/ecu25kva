@@ -119,6 +119,6 @@ it answers. Every other page is erased just before the first write into it.
 | EGR bridge | driven by the position PID (TIM1, sign-magnitude); the target table is zeros, so it coasts | the emissions calibration |
 | EGR PWM frequency | 1 kHz (`EGR_PWM_HZ`) | the valve's data |
 | USB VID/PID | 0x1209/0x0001, pid.codes' test pair | a product needs its own |
-| Tick time | unknown on the chip | read `tick_max_cycles` with the debugger: it must stay well under 170000 |
+| Tick time | unknown on the chip | read `tick_max_cycles` with the debugger: under about 40000, so the same work fits the production S32K148's 80000 cycles per ms at 80 MHz with a 2x margin (decisions log 69) |
 
 **Not here:** the S32K148 production chip layer. It is written against the same `ecu_io` interface.

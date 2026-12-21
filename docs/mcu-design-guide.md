@@ -1703,6 +1703,11 @@ tick, CAN) do not interrupt each other; they wait their turn.
 
 The worst duration seen is kept in `tick_max_cycles`. **[M]** It has not
 been measured: bring-up step 2 reads it with the debugger on both builds.
+**The limit to hold it to is about 40 000, not 170 000.** The production
+S32K148 runs at 80 MHz, so it has 80 000 cycles per tick; under 40 000 on
+the prototype leaves it a 2× margin **[I]** (decisions log §69). Cycle
+counts carry over between the two chips only roughly (different flash and
+caches), so the production board is measured again.
 
 ### 9.4 The metering PWM and its sample
 
@@ -1923,7 +1928,7 @@ expected readings it gives, each with its source:
 | 1 | Resistance to ground, unpowered | feeds > 1 kΩ; rails > 100 Ω (climbing); TP12 > 10 kΩ; each CAN pair 120 Ω | circuit values |
 | 2 | 13.5 V on pin 04 at 1 A | TP5 5.0 V (< 50 mV ripple); TP7 3.30 V (3.143–3.459 V); TP8–10 ≈ 5.0 V; TP12 99.7 V; BOOST_MON 2.43 V; EN_BOOST < 0.1 V; TP4 ≈ 12.3 V | simulations, sheet notes |
 | 2 | Debugger | device ID 0x469 | ST |
-| 2 | Firmware `app_standalone.hex` | LED 1 Hz (2 Hz = no crystal); WDT_KICK falling edge every 10 ms; `tick_max_cycles` well under 170 000 | `app_main.c`, `ecu.c` |
+| 2 | Firmware `app_standalone.hex` | LED 1 Hz (2 Hz = no crystal); WDT_KICK falling edge every 10 ms; `tick_max_cycles` under about 40 000, for the production chip's sake | `app_main.c`, `ecu.c`; §69 |
 | 2 | `boot.hex` + `app_model_signed.hex` | `tick_max_cycles` again; start-up to the first CAN frame, about 40 ms of it the bootloader's check | decisions log §50 |
 | 3 | CAN | `18EEFF00`, then `0CF00400` every 20 ms; the tester reads, clears and identifies | `ecu.c`, §52, §57 |
 | 3 | Sensors (10 kΩ pot) | divided channels 0–3.07 V for 0–5 V | `sensor_ratiometric.cir` |
@@ -2072,7 +2077,9 @@ about 0.0001 rpm, far below anything that matters.
 
 ### 14.6 CPU load
 
-**[I]** Budget per 1 ms tick: 170 000 cycles. The tooth handler runs about
+**[I]** Budget per 1 ms tick: 170 000 cycles here, 80 000 on the production
+S32K148 at 80 MHz; hold `tick_max_cycles` under about 40 000 (section 9.3).
+The tooth handler runs about
 1450 times a second at 1500 rpm, the injector handlers a few times per
 injection. **[M]** No load has been measured; `tick_max_cycles` (the
 longest tick seen, in cycles) is the first number to read on the bench.
@@ -2114,7 +2121,7 @@ under a commercial licence (the current one is academic) **[V]** status.
 | Watchdog | external windowed TPS3850, kicked only while the loop is alive | confirm the window (straps *OPEN*) |
 | Safe outputs | GATE_KILL, `pins_safe`, `Fault_Handler` | repeat the kill test at every service |
 | Stack | top of RAM, ~47 KiB free | measure the high-water mark; consider a guard |
-| CPU load | `tick_max_cycles` recorded | measure on both builds |
+| CPU load | `tick_max_cycles` recorded | measure on both builds; under about 40 000 cycles for the 80 MHz production chip |
 | Arithmetic | single precision, no `double` | `-ffp-contract=off` on the chip build |
 | Diagnostics | 18 diagnoses, sensor ranges, valve, EGR | injector open and over-current as DTCs |
 | Temperature | 85 °C part on the prototype | the 125 °C grade for engine runs |
@@ -2236,7 +2243,7 @@ pins.** The pins to remember:
 | CAN bit, J1939 | 17 / 170 MHz × 40 tq | 4.0 µs; sample point 35/40 = 87.5 % | 8.2 |
 | EEC1 at 1500 rpm | 1500 / 0.125 | 12 000 = 0x2EE0 | 8.4 |
 | Bus load of EEC1 | 128 bits × 50 / 250 000 | 2.6 % | 8.4 |
-| Tick budget | 170 MHz × 1 ms | 170 000 cycles | 9.3 |
+| Tick budget | 170 MHz × 1 ms; production 80 MHz × 1 ms | 170 000 cycles; 80 000; target under 40 000 | 9.3 |
 | Stack room | 0x20018000 − 0x2000C394 | 47.1 KiB | 14.1 |
 | Float step at 1500 | 2⁻¹³ | 0.000122 rpm | 14.5 |
 
