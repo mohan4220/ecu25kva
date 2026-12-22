@@ -7,9 +7,9 @@ function ok = test_mcu_g474()
 %   3. The logic, copied into a plain Cortex-M harness, simulated: volts,
 %      LED, watchdog kick, relay, boost, duty and its limits.
 %   4. The harness generates C with no double precision in it.
-%   5. The board model itself generates code: needs the STM32 tools
-%      (stm32setup) and STM32CubeMX; reported as NOT RUN when they are
-%      missing.
+%   5. The board model itself generates code and compiles (no flashing):
+%      needs the STM32 tools (stm32setup) and STM32CubeMX; reported as
+%      NOT RUN when they are missing.
 here = fileparts(mfilename('fullpath'));
 addpath(here, fullfile(fileparts(here), 'lib'));
 scratch = tempname; mkdir(scratch);
@@ -161,14 +161,29 @@ check(contains(src, 'mu_duty_pct'), 'mu_duty_pct is a named global in the C (wri
 close_system(h, 0);
 
 % ---- 5. the board model's own code
-set_param(m, 'GenCodeOnly', 'on');
+% Generate and compile with GCC, without flashing (Build, not Build, load
+% and run). The blockset looks for the .ioc with exist(), from MATLAB's
+% current folder during the build, which here is the scratch folder: give
+% this build the full path (the saved model keeps the relative one).
+cs = getActiveConfigSet(m);
+codertarget.data.setParameterValue(cs, 'STM32CubeMX.ProjectFile', ...
+    fullfile(here, 'ecu25kva_g474', 'ecu25kva_g474.ioc'));
+codertarget.data.setParameterValue(cs, 'Runtime.BuildAction', 'Build');
 try
     slbuild(m);
     d = dir(fullfile(scratch, '**', 'mcu_g474.c'));
     check(~isempty(d), 'board model generates code (mcu_g474.c and the CubeMX project)');
+    elf = dir(fullfile(scratch, '**', 'mcu_g474.elf'));
+    check(~isempty(elf), 'board model compiles with GCC into mcu_g474.elf');
+    if ~isempty(elf)
+        gnu = getpref('MW_STM32', 'GNUToolsForSTM32');
+        [~, sz] = system(sprintf('"%s" "%s"', fullfile(gnu.Location, 'bin', 'arm-none-eabi-size.exe'), ...
+            fullfile(elf(1).folder, elf(1).name)));
+        fprintf('         %s\n', strtrim(sz));
+    end
 catch e
     msg = getReport(e, 'basic');
-    if contains(msg, 'stm32setup') || contains(msg, 'STM32CubeMX')
+    if contains(msg, 'not installed or registered')
         fprintf('NOT RUN  board model code generation: the STM32 tools are not installed here.\n');
         fprintf('         Run stm32setup in MATLAB (GNU Tools for STM32 13.2.1, CMSIS, STM32CubeMX 6.12.0).\n');
         fprintf('         MATLAB said: %s\n', strtrim(regexprep(msg, '\s+', ' ')));

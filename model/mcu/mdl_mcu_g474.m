@@ -34,7 +34,9 @@ new_system(m);
 % ---- the board: the blockset's STM32G4 target and our CubeMX project
 set_param(m, 'HardwareBoard', 'STM32G4xx Based');
 cs = getActiveConfigSet(m);
-% A relative path is resolved from the model's folder. CubeMX keeps a
+% The blockset resolves a relative path from MATLAB's current folder at
+% build time (exist()), so build with model/mcu as the current folder
+% (test_mcu_g474 passes the full path instead). CubeMX keeps a
 % project in a folder of the same name and generates its code there.
 codertarget.data.setParameterValue(cs, 'STM32CubeMX.ProjectFile', 'ecu25kva_g474/ecu25kva_g474.ioc');
 % 'Build, Deploy & Start' builds, flashes over ST-LINK and runs.

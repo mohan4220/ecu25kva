@@ -16,7 +16,7 @@ also need ST's tools, installed once (section 4).
 ```matlab
 cd C:\Users\<you>\ecu25kva\model\mcu
 mdl_mcu_g474        % rebuilds mcu_g474.slx from the script (seconds)
-test_mcu_g474       % 35 checks, then the code generation (about 5 minutes)
+test_mcu_g474       % 37 checks; the last two generate and compile the program (about 15 minutes)
 open_system('mcu_g474')
 ```
 
@@ -125,57 +125,97 @@ ADCs, the inputs, the relay and the PWM duty).
 
 ### Once: install ST's tools
 
-The blockset generates the chip set-up with STM32CubeMX and compiles with
-ST's GCC. Neither is installed on this PC yet, so generation stops at its
-first step. The test shows it:
+The blockset generates the chip set-up with **STM32CubeMX** and compiles
+with **GNU Tools for STM32** (GCC 13.2.1); it also needs **CMSIS** and
+**CMSIS-DSP**. It finds each tool through a MATLAB preference (group
+`MW_STM32`) that `stm32setup` writes. Until a tool is registered there,
+the build stops at its first step with "... is not installed or
+registered to use with MATLAB and Simulink".
 
+The usual way is `stm32setup` in MATLAB: tick **STM32G4**, let it
+download and install GCC, CMSIS and CMSIS-DSP (you accept Arm's
+licences), skip the Arm Compiler, give it the CubeMX folder and press
+**Validate**, skip CubeProgrammer and CubeCLT if you only generate code,
+and let it fetch the STM32G4 firmware package (log in to myST inside
+CubeMX first: **myST → Login**, "Remember me").
+
+**What this PC has (22 December 2026):**
+
+| Tool | Here | How it is registered |
+|---|---|---|
+| GCC 13.2.1 | `C:\ProgramData\MATLAB\SupportPackages\R2026a\3P.instrset\gnuarm-armcortex.instrset\win`, from the **Embedded Coder Support Package for ARM Cortex-M Processors** | by the commands below, which do what the GNU screen's **Validate** does |
+| CMSIS, CMSIS-DSP | the same package | found by the blockset without a step |
+| STM32CubeMX **6.19.0** | `C:\Users\<you>\AppData\Local\Programs\STM32CubeMX` (a per-user install, so `stm32setup` does not find it by itself) | `updateSTM32CubeMXPath`, below |
+| STM32G4 firmware V1.6.3 | `C:\Users\<you>\STM32Cube\Repository`, downloaded by CubeMX | none: the blockset's default folder |
+| STM32CubeProgrammer 2.17.0 | **not installed** | needed only to flash |
+
+The blockset recommends CubeMX **6.12.0** but accepts anything from
+6.2.0 up, with a warning that other versions "may introduce
+incompatibilities". 6.19.0 generated and compiled this model without a
+problem, so 6.12.0 has not been installed.
+
+To register a GCC that is already on the PC, and CubeMX, without the
+setup window (MATLAB re-reads its preference file on every change, so
+this is safe with another MATLAB open):
+
+```matlab
+gnu = stm32cube.utils.GNUToolsForSTM32Extension;
+[loc, ver] = gnu.findSelectedArmGnuToolchainValidity( ...
+    'C:\ProgramData\MATLAB\SupportPackages\R2026a\3P.instrset\gnuarm-armcortex.instrset\win')
+gnu.setCustomToolchainLocation(loc);
+gnu.setCustomToolchainAsDefault(true);
+tools = stm32cube.hwsetup.stm32Tools;
+tools.updateSTM32CubeMXPath('C:\Users\<you>\AppData\Local\Programs\STM32CubeMX')
+getpref('MW_STM32')     % shows what is registered
 ```
-NOT RUN  board model code generation: the STM32 tools are not installed here.
-         MATLAB said: GNU Tools for STM32, CMSIS, CMSIS-DSP tool is not installed or
-         registered to use with MATLAB and Simulink. Install ... by running command
-         "stm32setup" in MATLAB command window.
-```
 
-1. In MATLAB run `stm32setup`. It downloads and registers **GNU Tools for
-   STM32 13.2.1**, **CMSIS** and **CMSIS-DSP** (you accept Arm's licence).
-2. It then asks for **STM32CubeMX 6.12.0**, the version this blockset
-   (R2026a) requires. Download it from st.com (free; ST asks you to sign
-   in), install it and give `stm32setup` its folder. STM32CubeIDE 2.3.0 is
-   already installed here, but version 2 no longer contains CubeMX.
-3. For **Build, Deploy & Start** it also needs **STM32CubeProgrammer**
-   (st.com, free) to flash over the ST-LINK.
+STM32CubeIDE 2.3.0 is also installed, but from version 2 it no longer
+contains CubeMX; and **STM32CubeMX2** is a different program, for ST's
+newest families only, which cannot set up the G4.
 
-### Once: open the CubeMX project and save it
+### The CubeMX project: checked by generating from it
 
 `ecu25kva_g474.ioc` was written by hand from ST's own example projects
-and `board.h`, not saved by CubeMX, so CubeMX has not checked it yet.
-Open it once in STM32CubeMX 6.12.0 and check:
+and `board.h`. On 22 December CubeMX 6.19.0 generated the chip set-up
+from it, and the generated C (`ecu25kva_g474/Core/Src/main.c`) does what
+was intended:
 
-- **Pinout:** the pins of section 2, with their labels; the ten injector
-  and EGR outputs low; PD14 high (GPIO output level High).
-- **Clock Configuration:** HSE 8 MHz → PLL source HSE → /M 2 → ×N 85 → /R 2
-  → SYSCLK 170 MHz.
+- **Clock:** `LL_RCC_PLL_ConfigDomain_SYS(LL_RCC_PLLSOURCE_HSE,
+  LL_RCC_PLLM_DIV_2, 85, LL_RCC_PLLR_DIV_2)`, `LL_SetSystemCoreClock(170000000)`.
 - **ADC1, ADC2, ADC3:** one regular conversion each (IN8, IN1, IN1),
-  sampling 640.5 cycles, clock synchronous /4.
-- **TIM20:** channel 4 PWM Generation, prescaler 2, period 56665.
-- **SYS:** Timebase source TIM6; dead-battery signals disabled.
-- **Project Manager:** Do not generate the main(); Advanced Settings: every
-  driver **LL**, every init function generated as a call, none static.
+  `LL_ADC_SAMPLINGTIME_640CYCLES_5`, `LL_ADC_CLOCK_SYNC_PCLK_DIV4`.
+- **TIM20:** prescaler 2, auto-reload 56665, PWM mode 1 on channel 4,
+  PE1 alternate function 6.
+- **Pins:** the 14 outputs reset low, BOOST_DIS set high; the inputs are
+  inputs; the USB-C dead-battery pull-ups disabled.
+- **Time base:** TIM6.
 
-Save. CubeMX may tidy the file (it sorts the lines and adds defaults);
-commit that version. Then run the test again: it re-reads the `.ioc` and
-checks the pins, their levels, the clock, TIM20 and the project settings.
+So the five settings no example project had (`TIM20.Prescaler`,
+`TIM20.Period`, `ADC_SAMPLETIME_640CYCLES_5`, `S_TIM20_CH4`,
+`board=custom`) are confirmed. CubeMX tidied the file as it generated:
+it reordered the pin list, added defaults (`ADCx.master`, `LSE_VALUE`,
+`CompilerLinker=GCC`) and recorded its version (6.19.0) and the firmware
+(V1.6.3, as `..\..\..\..\STM32Cube\Repository`, a path relative to the
+`.ioc`). It removed and changed none of our settings. That version is
+committed; the relative firmware path assumes the repository in
+`C:\Users\<you>\STM32Cube` and this project in `C:\Users\<you>\ecu25kva`.
 
 ### Every time
 
-1. Open `mcu_g474.slx`. The **Hardware** tab shows the board: STM32G4xx
-   Based.
+1. Set MATLAB's current folder to `model/mcu`, then open `mcu_g474.slx`.
+   The model names its `.ioc` as `ecu25kva_g474/ecu25kva_g474.ioc`, and
+   the blockset looks for it from the **current folder** (with
+   `exist()`), not from the model's folder: built from anywhere else, it
+   stops with "Unable to find the STM32CubeMX project file". The
+   **Hardware** tab shows the board: STM32G4xx Based.
 2. **Build, Deploy & Start**: Simulink generates the C, CubeMX generates
    the chip set-up next to the `.ioc` (`ecu25kva_g474/Core`, `Drivers`;
    kept out of git), GCC compiles, and STM32CubeProgrammer flashes over
    the ST-LINK (SWD, PA13/PA14). The LED blinks once a second.
-3. To generate without flashing: **Generate Code** (or set
-   `GenCodeOnly` on). The test does that.
+3. To compile without flashing: set **Build action** to **Build** (Model
+   Settings → Hardware Implementation → Target hardware resources →
+   Build options), then **Build**. The test does that. **Generate Code**
+   alone stops before GCC.
 
 ### Watching it run
 
@@ -190,7 +230,7 @@ metering valve's duty at once.
 ## 5. How the model is checked
 
 `test_mcu_g474.m` checks what can be checked on this PC; results of
-17 December 2026:
+22 December 2026 (37 checks, all pass):
 
 | Checked | Result |
 |---|---|
@@ -203,13 +243,21 @@ metering valve's duty at once.
 | LED 1 Hz; WDI a falling edge every 10 ms (120 in 1.2 s); relay follows the ignition; stop switch; BOOST_DIS high | pass |
 | duty 0 % by default, 25 → 25 %, 150 → 100 %, −5 → 0 % | pass |
 | the logic's C has no `double` in it; `mu_duty_pct` is a named global | pass |
-| the board model's own code: `mcu_g474.c` and the CubeMX project | **not run**: needs `stm32setup` and CubeMX |
+| the board model's own code: `mcu_g474.c` and the CubeMX project | pass (CubeMX 6.19.0, firmware G4 V1.6.3) |
+| the whole program compiles with GCC 13.2.1 into `mcu_g474.elf`, not flashed | pass: 10 048 bytes of flash, 2 088 bytes of RAM (12 data + 2 076 bss) |
 
-The last line is the one that remains. After the installs, run the test
-again: it then generates the whole program and checks that it is there.
-After that, the board is the test: the LED blinks at 1 Hz, the WDI pin
-shows a 100 Hz square wave on the scope (5 ms each way) and the board
-does not reset, `v_bat` reads the bench supply, `v_5v` about 5.0 V.
+The compile gives one GCC warning, in MathWorks' code: `'rtb_u100' may
+be used uninitialized`. It is a false alarm. `rtb_u100`, the valve duty
+after its 0–100 % limit, is set inside `if (TID[1] == 0)` and used
+inside `if (tmp)`, where `tmp` was set from the same `TID[1] == 0`
+earlier in the step; nothing between changes `TID[1]`, but GCC cannot
+prove it across the driver calls.
+
+What remains is the board: install STM32CubeProgrammer, set the build
+action back to **Build, load and run**, flash over the ST-LINK. Then the
+LED blinks at 1 Hz, the WDI pin shows a 100 Hz square wave on the scope
+(5 ms each way) and the board does not reset, `v_bat` reads the bench
+supply, `v_5v` about 5.0 V.
 
 ---
 

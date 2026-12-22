@@ -4439,6 +4439,80 @@ Its conclusion stands. Corrected in place, with a dated note.
 
 ---
 
+## 70. The board model generates and compiles its program (22 December)
+
+The owner installed STM32CubeMX and a GNU toolchain and asked for the
+board model's test (§64) to be continued.
+
+**What was installed, and what the blockset wanted.** The STM32
+blockset finds its tools through a MATLAB preference group, `MW_STM32`,
+that `stm32setup` writes; it held nothing, because the setup window had
+not been completed. On disk:
+- **STM32CubeMX 6.19.0**, a per-user install in
+  `AppData\Local\Programs\STM32CubeMX`. The blockset asks for 6.12.0
+  (`CubeMXReqVersion` in its `setup.xml`) but accepts 6.2.0 and up, with
+  a warning (`validateToolsVersion`). STM32CubeMX2, installed earlier, is
+  a different program that does not support the G4; STM32CubeIDE 2.x no
+  longer contains CubeMX.
+- **GCC 13.2.1** (Arm GNU Toolchain 13.2.Rel1), with CMSIS and
+  CMSIS-DSP, from the Embedded Coder Support Package for ARM Cortex-M
+  Processors. The blockset found CMSIS there by itself; the error
+  narrowed to "GNU Tools for STM32 tool is not installed or registered".
+- **STM32G4 firmware V1.6.3**, downloaded by CubeMX into
+  `STM32Cube\Repository`, the blockset's default folder.
+
+GCC and CubeMX were registered with the blockset's own methods, the ones
+its setup screens call on **Validate**:
+`GNUToolsForSTM32Extension.findSelectedArmGnuToolchainValidity`,
+`setCustomToolchainLocation`, `setCustomToolchainAsDefault(true)`, and
+`stm32Tools.updateSTM32CubeMXPath`. MATLAB re-reads its preference file
+on every `setpref` (`prefutils('loadPrefs')`, no cache), so this was
+safe with another MATLAB open; an earlier worry that it was not, was
+wrong. STM32CubeProgrammer 2.17.0 is not installed: needed only to
+flash.
+
+**The `.ioc` path.** The build then stopped with "Unable to find the
+STM32CubeMX project file". `stm32cube.iocParser` checks the path with
+`exist()`, so the model's relative `ecu25kva_g474/ecu25kva_g474.ioc` is
+resolved from MATLAB's current folder during the build, not from the
+model's folder as `mdl_mcu_g474.m`'s comment said; the test builds in a
+scratch folder. The test now gives the build the full path (the saved
+model keeps the relative one); the comment and the guide say to build
+with `model/mcu` as the current folder.
+
+**The test misreported it.** It counted any message naming STM32CubeMX
+as "the STM32 tools are not installed", so the path error printed as
+NOT RUN. Only "not installed or registered" counts as NOT RUN now;
+anything else fails.
+
+**Result.** CubeMX 6.19.0 generated the chip set-up from the
+hand-written `.ioc`, and the generated `main.c` has the intended clock
+(HSE /2 ×85 /2, 170 MHz), ADCs (IN8, IN1, IN1, 640.5 cycles, synchronous
+/4), TIM20 (prescaler 2, auto-reload 56665, PWM 1 on CH4, PE1 AF6),
+pin levels (14 outputs low, BOOST_DIS high, dead-battery pull-ups off)
+and TIM6 time base: the five settings no ST example had are confirmed.
+Step 5 of the test now compiles too (build action **Build**, no flash):
+GCC 13.2.1 builds `mcu_g474.elf`, 10 048 bytes of flash and 2 088 of
+RAM (12 data, 2 076 bss). **37 checks, all pass.** One GCC warning,
+`'rtb_u100' may be used uninitialized`, is a false alarm in the
+generated code: the duty is set under `TID[1] == 0` and used under
+`tmp`, set from the same condition earlier in the step.
+
+CubeMX tidied the `.ioc` as it generated: the pin list reordered, defaults
+added (`ADCx.master`, `ADCx.CommonPathInternal`, `RCC.LSE_VALUE`,
+`NVIC.ForceEnableDMAVector`, `ProjectManager.CompilerLinker=GCC`), its
+version 6.19.0 and the firmware V1.6.3 recorded, the init list led by
+`SystemClock_Config`; nothing removed, none of our values changed (291
+keys before, 300 after, the same 29 pins). That version is committed. It
+records the firmware as `..\..\..\..\STM32Cube\Repository`, relative to
+the `.ioc`.
+
+Not changed: the ECU firmware, its models and tests, and `verify.sh`
+(the board model is not part of the flashed build). The model files the
+test rebuilds from the unchanged script were put back.
+
+---
+
 ## Where these came from
 
 Nothing here was found by reading the schematic. Each one surfaced when a

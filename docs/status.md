@@ -1,7 +1,7 @@
 # Build Status — What Is Done and What Is Not
 
-**As of 18 December 2026.** The current state is this section and §9 ("Resume
-here"); every change since September is in `docs/decisions-log.md` (§1–69).
+**As of 22 December 2026.** The current state is this section and §9 ("Resume
+here"); every change since September is in `docs/decisions-log.md` (§1–70).
 Sections 1–8 below are the record as it was built, kept with dated updates
 rather than rewritten, so the history of each finding stays readable.
 
@@ -19,7 +19,7 @@ rather than rewritten, so the history of each finding stays readable.
 | Prototype board tests (`test_prototype`) | **26**, passing; fab files in `prototype/fab/` |
 | ECU pins used (Bosch 0 462 YU4 15D) | **46**, all checked against the board on 23 Nov 2026 |
 | Research memos | **13** |
-| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **35**, 702 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec; the governor model guide and the MCU design guide 17 Dec) |
+| Documents in the bible (`docs/pdf/ECU-Bible.pdf`) | **35**, 705 pages (Work Step 1 added 25 Nov, its diagnosis section updated 17 Dec; the Simulink input guide 10 Dec; the PID tuning guide 11 Dec; the equations 15 Dec; the chip model guide 16 Dec, updated 22 Dec; the governor model guide and the MCU design guide 17 Dec) |
 | Unknowns closed / partly / open | **12 / 1 / 3** (§5) |
 | Phase | Prototype ready to order and bring up; production board waits on the housing (owner, 10 Nov) |
 
@@ -1090,10 +1090,10 @@ GitHub.
   pins (three ADCs, the ignition and stop inputs, LED, watchdog kick,
   main relay, BOOST_DIS held high, TIM20 metering PWM). It generates a
   whole bring-up program from `ecu25kva_g474.ioc`, separate from the ECU
-  firmware. `test_mcu_g474` passes its 35 checks. Generating the board
-  code waits for the owner to run `stm32setup` and install STM32CubeMX
-  6.12.0; open the `.ioc` once in CubeMX first. `docs/mcu-model-guide.md`
-  lists the points to note.
+  firmware. `test_mcu_g474` passes its 37 checks: since 22 December
+  (§70) the board model generates its code with CubeMX 6.19.0 and
+  compiles with GCC 13.2.1 (10 048 bytes of flash, 2 088 of RAM); not yet
+  flashed. `docs/mcu-model-guide.md` lists the points to note.
 - **Work Step 1's diagnosis section updated** (§65): `docs/work-step-1.md`
   §6 now has the 18 diagnoses, their timings, the sensor stops and the
   18-entry stops table, as the code since §59–60.
@@ -1128,6 +1128,14 @@ GitHub.
   40 000, not "well under 170 000", in bring-up step 2, the STM32 README,
   `app_main.c`'s comment and the MCU design guide. Memo 05's cycle counts
   corrected (~53,000 per tooth at 80 MHz, not ~75,000).
+- **The board model generates and compiles its program** (§70): GCC
+  13.2.1 (from the ARM Cortex-M support package) and STM32CubeMX 6.19.0
+  registered for the STM32 blockset. CubeMX generated the chip set-up
+  from the hand-written `.ioc`, and the generated C has the clock, ADCs,
+  TIM20, pin levels and time base as intended; GCC built
+  `mcu_g474.elf`. The test now passes the `.ioc`'s full path (the
+  blockset looks from MATLAB's current folder) and counts only a missing
+  tool as NOT RUN.
 
 **On the bench** (`prototype/docs/bring-up.md`):
 - **Step 2:** flash the bootloader and `app_model_signed.hex`; time the
@@ -1231,11 +1239,10 @@ Updated 23 November 2026, after the owner's part numbers and drawing crops (deci
 ### Needs a person
 - **Routing the PCB:** `docs/layout-guide.md`, once Group 6 replaces the placeholders.
 - **MC33816AE last-time-buy:** a distributor question (fallback path only).
-- **The STM32 tools for the board model** (§64): run `stm32setup` in MATLAB
-  (GNU Tools for STM32 13.2.1, CMSIS, CMSIS-DSP; Arm's licence), install
-  STM32CubeMX 6.12.0 and STM32CubeProgrammer from st.com (ST sign-in).
-  Then open `model/mcu/ecu25kva_g474/ecu25kva_g474.ioc` once in CubeMX
-  (`docs/mcu-model-guide.md` §4) and run `test_mcu_g474`.
+- **STM32CubeProgrammer for the board model** (§64, §70): GCC, CMSIS and
+  CubeMX 6.19.0 are registered and the board model compiles; to flash it,
+  install STM32CubeProgrammer 2.17.0 from st.com (ST sign-in) and
+  register it (`docs/mcu-model-guide.md` §4).
 
 ### Next that needs neither
 - **Build the Rust simulator** at ABI 3 (`cargo test`), and rebuild the committed Windows `.exe`.

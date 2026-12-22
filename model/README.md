@@ -238,6 +238,9 @@ with the board's own pins and scaling. Unlike the models above it
 generates a whole program, `main()` and drivers included, from the
 CubeMX project `mcu/ecu25kva_g474/ecu25kva_g474.ioc`: a bring-up
 program, flashed instead of the ECU firmware. `mcu/mdl_mcu_g474.m`
-builds it and `mcu/test_mcu_g474.m` checks it (35 checks).
-Generating its code needs `stm32setup` and STM32CubeMX 6.12.0 first.
+builds it and `mcu/test_mcu_g474.m` checks it (37 checks; the last two
+generate the program with CubeMX and compile it with GCC, without
+flashing). The STM32 tools must be registered first (`stm32setup`, or
+the commands in the guide's section 4); build with `model/mcu` as
+MATLAB's current folder.
 `docs/mcu-model-guide.md` explains it and lists the points to note.
