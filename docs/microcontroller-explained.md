@@ -431,7 +431,36 @@ injection; over 26 A ends it; never longer than 5 ms; a start found more than
 
 ---
 
-## 5. The pins in one table
+## 5. The pins: the diagram, how they are set up, and every pin
+
+The chip has 100 pins: 56 carry a signal, 14 are power and ground, two are
+reset and BOOT0, and 28 are not connected. This section shows where each one
+is (5.1), which engine signal reaches which pin (5.2), how the firmware sets a
+pin up (5.3), and then every pin's set-up, group by group (5.4).
+
+### 5.1 The pin diagram
+
+![The STM32G474VET6 pin diagram](img/mcu/pin_diagram.png)
+
+*All 100 pins of U301, seen from above. Drawn from the pin table in the MCU
+design guide, section 3.1, which `prototype/mcu_pin_table.py --check` keeps
+equal to ST's pin data, `prototype/stm32_pins.py` and `board.h`.*
+
+How to read it:
+
+- **The dot marks pin 1.** The pins are numbered anticlockwise: 1 to 25 down
+  the left side, 26 to 50 along the bottom, 51 to 75 up the right side, 76 to
+  100 along the top. This is how the chip sits on the board.
+- **Each label** is the port name, then the schematic's net. `PE2` means
+  port E, pin 2. A port is a group of up to 16 pins; this chip has ports A to
+  G. The net (`INJ_HS_B`) is the wire's name in the schematic.
+- **The colour** says what the pin is set to: an ADC input (17 pins), a
+  peripheral such as a timer, CAN, USB or the debugger (15 pins), a plain
+  input or output (22 pins), the crystal, reset and boot pins (4), power and
+  ground (14), or not connected (28 pins). The numbers in the legend are
+  counts of pins, not pin numbers.
+
+### 5.2 From the engine connector to the chip
 
 The signals the firmware uses: from the engine connector to the chip, and the
 name in the code.
@@ -476,6 +505,252 @@ name in the code.
 
 The full table of all 100 chip pins is in the MCU design guide, section 3.1;
 `prototype/mcu_pin_table.py --check` keeps it current.
+
+### 5.3 How a pin is set up
+
+Every port has a few **registers**. Each register holds one setting for all
+16 pins of the port, a few bits per pin:
+
+| Register | Bits per pin | What it chooses | Our setting |
+|---|---|---|---|
+| `MODER` | 2 | the **mode**: 00 input, 01 output, 10 alternate function, 11 analog | depends on the pin (5.4) |
+| `OTYPER` | 1 | push-pull (drives high and low) or open-drain (only pulls low) | push-pull, on every pin we set |
+| `OSPEEDR` | 2 | how fast an output's edges are: low, medium, high, very high | high (10): the gate drivers and CAN need sharp edges |
+| `PUPDR` | 2 | the chip's own pull-up or pull-down resistor | none: the board has its own resistors |
+| `AFR[0]`, `AFR[1]` | 4 | in alternate-function mode, **which peripheral** owns the pin: AF0 to AF15 | AF2 (TIM2), AF6 (TIM1, TIM20), AF9 (FDCAN) |
+| `IDR` | 1 | the level on the pin now (read only) | read by `pin_get` |
+| `BSRR` | 1 + 1 | switches an output high or low in one write | written by `pin_set` |
+
+The four modes in plain words:
+
+- **Input:** the chip only listens and reads the pin as 0 or 1. Our switch
+  inputs.
+- **Output:** the chip drives the pin to 0 V or 3.3 V itself. Our gates,
+  relays, LED.
+- **Alternate function (AF):** a peripheral drives or reads the pin: a
+  timer's PWM or capture, a CAN controller. The AF number says which one.
+  Each pin offers only certain AFs; ST's datasheet lists them, and
+  `build.py --check` compares ours with ST's own data.
+- **Analog:** the pin's digital part is switched off and the ADC measures the
+  voltage. A pin in analog mode draws no current even if nothing is
+  connected.
+
+**One function sets a pin up**, `pin_mode` in `gpio.c`:
+
+```c
+void pin_mode(uint8_t p, int mode, uint8_t af)
+{
+    GPIO_TypeDef *g = pin_gpio(p);
+    uint32_t n = PIN_NUM(p), m2 = 3u << (2u * n);
+    uint32_t mbits = mode == PM_IN ? 0u : mode == PM_OUT ? 1u : mode == PM_AF ? 2u : 3u;
+    if (mode == PM_AF) {
+        volatile uint32_t *afr = &g->AFR[n >> 3];
+        *afr = (*afr & ~(15u << (4u * (n & 7u)))) | (uint32_t)af << (4u * (n & 7u));
+    }
+    g->OTYPER &= ~(1u << n);                      /* push-pull */
+    g->OSPEEDR = (g->OSPEEDR & ~m2) | (2u << (2u * n));   /* high: gate drivers and CAN */
+    g->PUPDR &= ~m2;                              /* the board has the pulls */
+    g->MODER = (g->MODER & ~m2) | mbits << (2u * n);
+}
+```
+
+- **The AF number first, the mode last.** The pin keeps its old mode until
+  everything else is ready, then switches in one write.
+- **`AFR[n >> 3]`:** pins 0 to 7 have their AF number in `AFR[0]`, pins 8 to
+  15 in `AFR[1]`, four bits each.
+- **A pin is one byte.** `board.h` packs the port and the number together:
+  `#define PIN(port, n) ((uint8_t)(((port) - 'A') << 4 | (n)))`, so
+  `PIN('E', 1)` is 0x41, port E (4) pin 1. `PIN_PORT` and `PIN_NUM` take it
+  apart again.
+
+**What reset leaves.** After a reset nearly every pin is in **analog mode**:
+not driving, not listening, drawing no current. The exceptions are the
+debug pins PA13, PA14, PA15, PB3 and PB4, which start in AF0 so that a
+debugger can connect at once (ST's reference manual RM0440, GPIO chapter).
+
+**Who sets which pin, in the start-up order of 3.1:**
+
+1. **`pins_safe()`** (`gpio.c`, step 1):
+    - switches on the clocks of ports A to G (a port's registers cannot be
+      written before);
+    - releases the USB-C "dead battery" pull-downs that the chip puts on PB4
+      and PB6 at reset, because PB6 is CAN 2's TX;
+    - writes each of the **16 outputs low, then makes it an output**. PE1, PA8
+      and PA9 are among them: they are low until their timers take them over
+      in step 3;
+    - makes the **9 inputs** inputs.
+2. **`clock_init()`** (step 2): switching the crystal oscillator on takes PF0
+   and PF1. They need no pin set-up.
+3. **`meter_init()`, `egr_init()`** (step 3): PE1 becomes AF6 (TIM20
+   channel 4); PA8 and PA9 become AF6 (TIM1 channels 1 and 2). **`adc_init()`
+   and `adc_mu_init()` touch no pin:** the 17 analog pins stay in the analog
+   mode reset gave them, and the ADC picks each by its channel number.
+4. **`timebase_init()`** (step 7): PD4 and PD7 become AF2 (TIM2 channels 2
+   and 3).
+5. **`can_init()`** (step 8): PD0 and PD1 become AF9 (FDCAN1), PB5 and PB6
+   AF9 (FDCAN2). **`usb_init()`:** the USB block uses PA11 and PA12 directly
+   once it is on; on this chip they have no AF number (ST's GPIO data lists
+   none).
+
+Nothing changes a pin's set-up after start-up. From then on the firmware only
+writes outputs (`pin_set`), reads inputs (`pin_get`) and sets the timers'
+compare values.
+
+### 5.4 Every pin's set-up, group by group
+
+"Chip pin" is the number on the diagram; "connector" is the ECU connector's
+pin. Every setting below comes from the code named in the last column.
+
+**A. Plain outputs** (13 pins). Mode output, push-pull, high speed, no
+pull. Written low before they become outputs, so none can switch anything on
+at start-up; before that, the board's pull-downs hold the gates low.
+
+| Chip pin | Port | Net | Drives | Connector | Who writes it |
+|---|---|---|---|---|---|
+| 65 | PC6 | INJ_LS_1 | cylinder 1 injector, low-side switch | 73 | `inj_hw.c` `write_gates`, priority 0 |
+| 66 | PC7 | INJ_LS_2 | cylinder 2, low side | 29 | the same |
+| 67 | PC8 | INJ_LS_3 | cylinder 3, low side | 07 | the same |
+| 68 | PC9 | INJ_HS_A | bank A (cylinders 1 and 3), 100 V switch: the peak | 03 | the same |
+| 1 | PE2 | INJ_HS_B | bank B (cylinder 2), 100 V switch | 05 | the same |
+| 2 | PE3 | INJ_HS_A_BAT | bank A, battery switch: the hold | (03) | the same |
+| 19 | PF2 | INJ_HS_B_BAT | bank B, battery switch | (05) | the same |
+| 71 | PA10 | EGR_EN | EGR bridge enable | — | `write_outputs`: high only while the bridge drives |
+| 87 | PD5 | RLY_MAIN | main relay, through a 5 V buffer (SN74AHCT1G125-Q1) and a FET | 50 | `write_outputs` ← `io.main_relay` |
+| 62 | PD15 | RLY_BUZZER | buzzer relay, the same circuit | 69 | nothing: stays low |
+| 61 | PD14 | BOOST_DIS | stops the 100 V boost converter when high | — | `write_outputs` ← `io.boost_dis` |
+| 80 | PC11 | WDT_KICK | the TPS3850 supervisor's watchdog input | — | `write_outputs` ← `io.wdg`, toggled every 5 ms |
+| 94 | PB7 | LED_STATUS | status LED | — | `write_outputs`: the blink codes of 4.11 |
+
+The seven injector gates feed the injector stage's gate drivers (AUIRS2181 on
+the high sides). They are written from the injection interrupt (priority 0),
+not from the 1 ms tick, because their timing is in microseconds.
+
+**B. PWM outputs** (3 pins). Output low first, then alternate function AF6.
+Push-pull, high speed, no pull.
+
+| Chip pin | Port | Net | Peripheral | Connector | Setting |
+|---|---|---|---|---|---|
+| 98 | PE1 | MU_PWM | TIM20 channel 4, PWM mode 1 | 88 (metering valve, low side through Q501) | 1 kHz; `CCR4` ← `io.meter_duty`; channel 1 at half of it starts the ADC |
+| 69 | PA8 | EGR_IN1 | TIM1 channel 1 | 59 (EGR leg A, AUIRS2184 driver) | 1 kHz while `io.egr_duty` > 0, else held low |
+| 70 | PA9 | EGR_IN2 | TIM1 channel 2 | 81 (EGR leg B) | 1 kHz while `io.egr_duty` < 0, else held low |
+
+The EGR duty is limited to ±0.95, and the leg not switching is held low, which
+brakes the motor through the low side.
+
+**C. Switch and status inputs** (9 pins). Mode input, no pull. The eight
+switch inputs have the NPN buffer of 4.2 in front, with its own 10k pull-up to
+3V3_MCU; WDT_FAULT is the supervisor's output, with a 10k pull-up.
+
+| Chip pin | Port | Net | Connector | In the code |
+|---|---|---|---|---|
+| 79 | PC10 | IN_IGNITION | 71 | `io.ignition = !pin_get(...)` |
+| 55 | PD8 | IN_WIF | 21 | `io.wif = !pin_get(...)` |
+| 56 | PD9 | SW_DIAG | 14 | `io.diag_sw = pin_get(...)`, no function yet |
+| 57 | PD10 | SW_STOP | 25 | `io.stop_sw = pin_get(...)` |
+| 4 | PE5 | SW_DROOP | 23 | `io.droop_sw = pin_get(...)` |
+| 3 | PE4 | SW_COOLANT | 43 | `io.clt_low = !pin_get(...)` |
+| 5 | PE6 | IN_AUDIO_ABORT | 20 | set as input, not read |
+| 97 | PE0 | IN_OVERRIDE_SS | 24 | set as input, not read |
+| 81 | PC12 | WDT_FAULT | — (the supervisor's WDO, 10k pull-up) | set as input, not read |
+
+**D. Speed inputs** (2 pins). Alternate function AF2: TIM2 captures the time
+of each edge.
+
+| Chip pin | Port | Net | Connector | Board | Timer setting |
+|---|---|---|---|---|---|
+| 86 | PD4 | CRANK_EDGE | 52, 74 | TLV3201 comparator turns the inductive sensor's wave into 0 / 3.3 V | TIM2 channel 2, falling edge (`CRANK_FALLING`), filter: 8 clock ticks (`IC2F` = 3, about 47 ns) → `ecu_crank_edge` |
+| 89 | PD7 | CAM_EDGE | 46 | Hall sensor output through 10k/16k and 22 nF | TIM2 channel 3, falling edge (`CAM_FALLING`), the same filter → `ecu_cam_edge` |
+
+**E. CAN** (4 pins). Alternate function AF9. Each pair goes to a
+TCAN1042HGV-Q1 transceiver whose logic side runs at 3.3 V.
+
+| Chip pin | Port | Net | Peripheral | Connector | Bus |
+|---|---|---|---|---|---|
+| 82 | PD0 | CAN1_RX | FDCAN1 receive | 55 (H), 77 (L) | J1939 to the DSE, 250 kbit/s, 29-bit identifiers |
+| 83 | PD1 | CAN1_TX | FDCAN1 transmit | | |
+| 92 | PB5 | CAN2_RX | FDCAN2 receive | 87 (H), 86 (L) | service link, 1 Mbit/s, 11-bit identifiers |
+| 93 | PB6 | CAN2_TX | FDCAN2 transmit | | (its reset pull-down released by `pins_safe`) |
+
+**F. Analog inputs** (17 pins). Analog mode, left as reset sets it. The
+sensor inputs all end in the same "tail" on the board: 22 nF, a BAV199 clamp
+to 3V3_MCU and 1 kΩ into the pin, so the pin never leaves 0 to 3.3 V.
+
+| Chip pin | Port | Net | ADC, channel | Connector | Board circuit | In the code |
+|---|---|---|---|---|---|---|
+| 17 | PC2 | COOLANT_T | ADC2 IN8 | 33 | NTC: 2.49k pull-up, 100k/160k | `io.v_clt` |
+| 16 | PC1 | BOOST_T | ADC2 IN7 | 79 | NTC: 100k/160k | `io.v_bts` |
+| 18 | PC3 | EGR_POS | ADC2 IN9 | 37 | potentiometer: 100k/160k | `io.v_egr` |
+| 31 | PC5 | RAIL_P | ADC2 IN11 | 35 | 10k/16k | `io.v_rail` |
+| 15 | PC0 | BOOST_P | ADC2 IN6 | 41 | INA592, gain ½ | `io.v_boost` |
+| 30 | PC4 | OIL_P | ADC2 IN5 | 80 | INA592, gain ½ | `io.v_oil` |
+| 20 | PA0 | V_BAT_1R_SNS | ADC2 IN1 | 04 | 120k/10k | `io.v_bat` |
+| 21 | PA1 | V_BAT_2R_SNS | ADC2 IN2 | 06 | 120k/10k | sampled, not used |
+| 34 | PB2 | SYNC | ADC2 IN12 | 09 | 22k/10k | `io.v_sync`, no function yet |
+| 50 | PB11 | BOOST_MON | ADC2 IN14 | — | 2 × 499k / 24.9k (the 100 V rail) | `io.v_boost_rail` |
+| 28 | PA6 | ISNS_MU | ADC2 IN3 | — | 50 mΩ shunt, INA181 gain 20 | `io.i_mu` (1 A per V) |
+| 29 | PA7 | ISNS_EGR | ADC2 IN4 | — | 20 mΩ shunt, INA181 gain 20 | `io.i_egr` (2.5 A per V) |
+| 33 | PB1 | SENSOR_5V_MON | ADC3 IN1 | — | 10k/15k | `io.v_5v` |
+| 32 | PB0 | BARO | ADC3 IN12 | — | MPXHZ6115A on the board, 10k/16k | sampled, not used |
+| 22 | PA2 | ISNS_INJ_A | ADC1 IN3 | — | 5 mΩ shunt, INA181 gain 20 | `inj_hw.c`: peak and hold limits, bank A |
+| 25 | PA3 | ISNS_INJ_B | ADC1 IN4 | — | the same, bank B | the same, bank B |
+| 51 | PB12 | VBAT_MON | (ADC1 IN11) | — | 120k/10k | not converted: ADC1 belongs to the injectors |
+
+How each ADC is set:
+
+- **ADC2:** the 12 channels in a loop, by DMA; 47.5 cycles of sampling each
+  (1.1 µs at 42.5 MHz); 16× oversampling. PA6 is also converted on its own
+  when TIM20 says, at the middle of the valve's on-time.
+- **ADC3:** the 5 V monitor, the barometer and the internal reference;
+  640.5 cycles, because the internal reference needs 4 µs of sampling.
+- **ADC1:** only the two injector currents, 6.5 cycles (the INA181 drives the
+  sampling capacitor hard), with two watchdogs that interrupt at the peak and
+  hold limits.
+
+**G. Communication and debug** (6 pins). Taken by their own blocks; the
+firmware never sets them.
+
+| Chip pin | Port | Net | Job | Goes to |
+|---|---|---|---|---|
+| 72 | PA11 | USB_DM | USB data − (the USB block, no AF number) | J302 USB-C |
+| 73 | PA12 | USB_DP | USB data + | J302 USB-C |
+| 76 | PA13 | JTAG_TMS | SWDIO: the debugger's data | J301 |
+| 77 | PA14 | JTAG_TCK | SWCLK: the debugger's clock | J301 |
+| 78 | PA15 | JTAG_TDI | JTAG only; not used by SWD | J301 |
+| 90 | PB3 | SWO | trace output | J301 pin 6 |
+
+**H. Crystal, reset and boot** (4 pins).
+
+| Chip pin | Name | Connected to | What it does |
+|---|---|---|---|
+| 12 | PF0-OSC_IN | crystal Y301, 8 MHz | taken when `clock_init` starts the crystal oscillator |
+| 13 | PF1-OSC_OUT | crystal Y301 | the same |
+| 14 | PG10-NRST | the TPS3850's RESET; 100 nF to ground | low = the chip is held in reset |
+| 95 | PB8-BOOT0 | 10k to ground | low at reset: the chip starts from its flash (our bootloader) |
+
+**I. Power and ground** (14 pins).
+
+| Chip pins | Name | Connected to | Why |
+|---|---|---|---|
+| 24, 49, 64, 75, 100 | VDD | 3V3_MCU, 100 nF at each pin | the digital supply |
+| 23, 48, 63, 74, 99 | VSS | ground | |
+| 37 | VDDA | 3V3_A: 3V3_MCU through a ferrite; 1 µF + 100 nF | the analog supply, kept quiet for the ADCs |
+| 36 | VREF+ | 3V3_A; 1 µF + 100 nF | the ADCs' 3.3 V reference: 4095 means this voltage |
+| 35 | VSSA | ground | the analog ground |
+| 6 | VBAT | 3V3_MCU, 100 nF | the backup domain's supply; no backup battery is fitted |
+
+**J. Not connected** (28 pins): PA4, PA5, PB4, PB9, PB10, PB13 to PB15,
+PC13 to PC15, PD2, PD3, PD6, PD11 to PD13, PE7 to PE15, PF9, PF10. They stay
+in the analog mode reset gives them, so a floating pin draws no current and
+needs no resistor. PB4 comes out of reset as a debug pin with a pull-up (and
+the dead-battery pull-down that `pins_safe` releases); PC14 and PC15 are the
+32 kHz crystal pins, and no real-time clock is used. **Spare:** PA4, PA5,
+PB13 to PB15, PD11 to PD13 and PE7 to PE15 can all be read by an ADC, which
+leaves room for more sensors without a new chip.
+
+**Wired but not used yet:** PA1 (second battery feed), PB0 (barometer), PB12
+(battery monitor), PB2 and PD9 (pins 09 and 14, "no function yet"), PE0 and
+PE6 (pins 24 and 20), PD15 (buzzer relay) and PC12 (watchdog fault). The MCU
+design guide, section 3.3, says where each was found and what it means.
 
 **Three checks guard the pins**, and all run in `./verify.sh`:
 
