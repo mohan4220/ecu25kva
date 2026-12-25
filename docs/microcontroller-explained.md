@@ -35,6 +35,10 @@ A microcontroller is a small computer on one chip. It has:
 | **Peripherals** | small machines beside the CPU that do one job each, without the CPU watching: count time, make PWM, measure voltages, talk CAN | timers, ADCs, FDCAN, USB, DMA, watchdog support |
 | **Pins** | the legs; each can be an input, an output, or belong to a peripheral | 100 pins (LQFP100 package) |
 
+![The prototype board, top side](img/mcu/board_top.png)
+
+*The prototype board (KiCad 3D render of `prototype/prototype.kicad_pcb`). The chip is U301, right of centre, with its 8 MHz crystal Y301, the debug connector J301 (for the ST-LINK) and the USB-C socket J302.*
+
 The CPU **configures** the peripherals at start-up (writes numbers into their
 **registers**), then mostly lets them work and reads or writes a few values
 each millisecond.
@@ -88,6 +92,10 @@ millisecond), `ecu_crank_edge` and `ecu_cam_edge` (on each tooth), plus
 Because of this split, the same core runs on the PC simulator, on this
 STM32, and later on the S32K148: only the chip layer changes.
 
+![One input and one output through the three layers](img/mcu/signal_path.png)
+
+*One input and one output through every layer. Coolant temperature goes down from the connector to the core; the metering valve command goes up from the core to the connector. The orange boxes are the `ecu_io` struct: the only place the chip layer and the core meet. The valve's current also comes back: its shunt, PA6, ADC2 and `io.i_mu`.*
+
 ### Where do I change...?
 
 | I want to change | Where it lives | Layer |
@@ -106,6 +114,10 @@ STM32, and later on the S32K148: only the chip layer changes.
 ---
 
 ## 3. What happens from power-on
+
+![Start-up steps and the 1 ms tick](img/mcu/startup_tick.png)
+
+*Left: the ten start-up steps of 3.1, run once. Right: the 1 ms tick of 3.2, run for ever once step 9 starts it. The interrupts in the dashed box (3.3) can come at any moment between.*
 
 ### 3.1 Start-up (`main` in `app_main.c`), in order
 
@@ -186,6 +198,10 @@ Lower number = more urgent.
 - **USB** has its own 48 MHz oscillator (HSI48), trimmed by the USB signal
   itself.
 
+![The clock tree](img/mcu/clock_tree.png)
+
+*The clock tree in `clock.c`: crystal, PLL, 170 MHz, and what each part makes of it. Dashed: the fallback and the USB clock.*
+
 ### 4.2 Pins (GPIO)
 
 Each pin is set to one of: **input**, **output**, **alternate function**
@@ -216,6 +232,10 @@ transistor **off**, the pad goes **high**, so no `!` is needed. The coolant
 level is the exception in meaning: closed means "level OK", so the core's
 `clt_low` is the opposite again.
 
+![The switch input buffer](img/mcu/switch_input.png)
+
+*One switch input, as drawn in `hw/gen_sheet_discrete_io.py` (the prototype uses the same sheet). The dashed pull-up is fitted only on the four contact-to-ground inputs.*
+
 ### 4.3 Timers: time, capture and PWM
 
 A timer is a counter that counts clock ticks. The **prescaler** (`PSC`)
@@ -241,6 +261,10 @@ divides the clock first: the counter steps at 170 MHz ÷ (PSC + 1). The
   A duty of 0.5 puts CCR4 at 28 333.
 - **Crank input filter:** the capture ignores pulses shorter than 8 clock
   ticks (a digital noise filter, `IC2F` = 3).
+
+![How TIM20 makes the metering valve PWM](img/mcu/pwm_timer.png)
+
+*How TIM20 makes the valve PWM, drawn from the register values in `meter_init` and `write_outputs` at a duty of 0.3. The counter climbs to ARR and wraps every 1 ms; the pin is on while the counter is below CCR4; channel 1 starts the ADC at half of CCR4, the middle of the on-time.*
 
 ### 4.4 The ADC: measuring voltages
 
@@ -276,7 +300,7 @@ connector volts = pin volts ÷ ratio          (ratio from board.h)
 
 | Constant (`board.h`) | Value | Circuit | Used for |
 |---|---|---|---|
-| `G_RATIO` | 16/26 = 0.615 | 10k / 16k divider | coolant, rail, EGR position, charge-air |
+| `G_RATIO` | 16/26 = 0.615 | 10k / 16k divider (rail); 100k / 160k, the same ratio but lighter (coolant, charge-air, EGR position) | coolant, rail, EGR position, charge-air |
 | `G_DIFF` | 0.5 | INA592 difference amplifier, gain ½ | oil, boost |
 | `G_VBAT` | 10/130 = 0.077 | 120k / 10k | battery |
 | `G_5V_MON` | 15/25 = 0.6 | 10k / 15k | 5 V sensor supply |
@@ -289,9 +313,13 @@ connector volts = pin volts ÷ ratio          (ratio from board.h)
 **Worked examples:**
 
 - Coolant at 20 °C: the sensor pin is 2.49 V; × 16/26 = 1.53 V at the chip;
-  that reads about 1904. Back: 1904 × 3.3 ÷ 4095 ÷ 0.615 = 2.49 V.
+  that reads about 1901. Back: 1901 × 3.3 ÷ 4095 ÷ 0.615 = 2.49 V.
 - Battery 13.5 V: × 10/130 = 1.04 V at the chip, about 1289.
 - Injector at its 18 A peak: 18 × 0.1 = 1.8 V at the chip.
+
+![From connector volts to an ADC number and back](img/mcu/adc_chain.png)
+
+*The coolant example above, step by step: the board and the ADC turn 2.49 V into a number; `read_inputs` turns the number back into 2.49 V for the core.*
 
 `prototype/check_io.py` checks every one of these ratios against the actual
 resistors in the schematic, starting from the channel the firmware reads.
@@ -319,6 +347,10 @@ sample point = (1 + TSEG1) ÷ (1 + TSEG1 + TSEG2)
 - 1 Mbit/s: BRP 10, TSEG1 14, TSEG2 2 → 170 000 000 ÷ (10 × 17) =
   1 000 000; sample point 15/17 = 88.2 %.
 
+![One CAN bit divided into time quanta](img/mcu/can_bit.png)
+
+*One bit on each CAN channel, cut into time quanta (tq). The chip reads the bit at the sample point, late in the bit, after the signal has settled.*
+
 There are no filters in the chip: every frame goes to the core, which ignores
 what is not for it.
 
@@ -340,9 +372,13 @@ lives in bank 2, so writing data never stalls the running program.
 |---|---|
 | 0x08000000 | the **bootloader**, 32 KiB: starts first, checks the application, can load a new one over USB or CAN |
 | 0x08008000 | the application's header (written last, so a half-loaded program is never started) |
-| 0x08008200 | the **application** (the ECU program) |
+| 0x08008200 | the **application** (the ECU program, about 53 KiB today, all in bank 1) |
 | 0x0807C000, 0x0807D000 | **fault memory**, two copies, 4 KiB each |
 | 0x0807F000, 0x0807F800 | **end-of-line record** (trims, serial number), two copies |
+
+![The flash memory map](img/mcu/flash_map.png)
+
+*The flash map from `board.h`, not to scale. The application may grow to 0x0807C000, but while it stays below 0x08040000 (about 224 KiB of application) it runs entirely from bank 1, so saving data in bank 2 never pauses it.*
 
 **Option bytes:** the chip must have **DBANK = 1** (dual bank, as it ships).
 If not, the program runs but saves nothing.
@@ -379,6 +415,10 @@ shunts, and firmware (`inj_logic.c` decides, `inj_hw.c` switches).
 injection; over 26 A ends it; never longer than 5 ms; a start found more than
 50 µs late is skipped; two injections at once are refused.
 `firmware/stm32/test_inj.c` tests all of this on a coil model on the PC.
+
+![Injector current during one injection, simulated](img/mcu/injector_current.png)
+
+*Simulated, not measured: the real `inj_logic.c` run on `test_inj.c`'s coil model, test case 1. The current reaches 18 A 37.7 µs after the start, falls back to the hold band, is held between 9.00 and 11.02 A, and ends at 2500 µs. The board's own measurement comes at bring-up.*
 
 ### 4.11 The status LED
 
@@ -649,6 +689,13 @@ same clock, ADCs, TIM20 PWM and pin levels as the ECU firmware, and is meant
 for bring-up tests. It is **not** the engine program. `test_mcu_g474.m`
 checks it (37 checks, including generating it with CubeMX and compiling it).
 `docs/mcu-model-guide.md` explains it.
+
+![The board model, top level](../model/mcu/mcu_g474.png)
+
+*`mcu_g474.slx`, top level: the blocks marked STM32 are the chip's peripherals, each set to a pin and a
+module; in the middle is `logic`, the only part that is ours. It reads coolant with ADC1, where the
+firmware uses ADC2: PC2 reaches both, and the board model gives each of its three readings an ADC of its
+own (board model guide, item 5). The picture is the one `mdl_mcu_g474.m` draws.*
 
 ---
 
