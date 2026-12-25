@@ -1,0 +1,694 @@
+# The Microcontroller, Explained Simply, and How to Change It Yourself
+
+This guide goes with the learning plan ([learning-plan.md](learning-plan.md))
+and the Simulink guide ([simulink-models-explained.md](simulink-models-explained.md)).
+It explains the microcontroller part of the ECU in plain words: the chip, what
+each of its parts does for the engine, and the code that sets it up. Then it
+gives step-by-step recipes for the changes you are most likely to need, with
+the checks that prove each change is safe.
+
+The deep version, with every pin and every register, is the MCU design guide
+([mcu-design-guide.md](mcu-design-guide.md)). Start here; go there when you
+need the detail.
+
+**Where things stand.** The chip firmware (`firmware/stm32`) has been
+compiled, linked and checked on the PC. It has **not yet run on a board**:
+bring-up (`prototype/docs/bring-up.md`) is where it meets the hardware.
+STM32CubeProgrammer, needed to flash a board, is not installed yet.
+
+Every name and number here comes from the project's files: mainly
+`firmware/stm32/board.h`, `app_main.c`, `clock.c`, `adc.c`, `can.c`,
+`timebase.c`, `gpio.c` and `prototype/stm32_pins.py`. Nothing in the project
+was changed to write this guide.
+
+---
+
+## 1. What a microcontroller is, in one minute
+
+A microcontroller is a small computer on one chip. It has:
+
+| Part | What it is | Ours (STM32G474VET6) |
+|---|---|---|
+| **CPU** | does the sums, one instruction after another | Arm Cortex-M4F at 170 MHz, with hardware for decimal (`single`) maths |
+| **Flash** | memory that keeps the program with the power off | 512 KiB |
+| **RAM** | working memory, lost at power off | 128 KiB |
+| **Peripherals** | small machines beside the CPU that do one job each, without the CPU watching: count time, make PWM, measure voltages, talk CAN | timers, ADCs, FDCAN, USB, DMA, watchdog support |
+| **Pins** | the legs; each can be an input, an output, or belong to a peripheral | 100 pins (LQFP100 package) |
+
+The CPU **configures** the peripherals at start-up (writes numbers into their
+**registers**), then mostly lets them work and reads or writes a few values
+each millisecond.
+
+Why this chip (memo 05, `docs/research/05-mcu-selection.md`): enough timers
+for crank capture, injection and PWM; fast ADCs; two CAN controllers; and
+STMicroelectronics' free tools. It is the **prototype's** chip. The
+**production** board uses an NXP S32K148 (automotive-qualified, 125 °C), which
+has a schematic but no firmware yet.
+
+---
+
+## 2. The three layers: the most important idea
+
+The firmware is split so that each kind of change has one home:
+
+```
+ +--------------------------------------------------------------+
+ |  CORE: the engine logic  (firmware/core, or the code generated |
+ |  from the 27 Simulink models).  Decides: fuel, timing, faults. |
+ |  Never touches a pin or a register.                            |
+ +------------------------------+-------------------------------+
+                                | one struct: ecu_io  (firmware/core/ecu.h)
+                                | inputs: volts, switches, times
+                                | outputs: duty, injections, relay, CAN
+ +------------------------------+-------------------------------+
+ |  CHIP LAYER  (firmware/stm32).  Turns pins and registers into   |
+ |  ecu_io values and back.  Never decides anything about the      |
+ |  engine.                                                         |
+ +------------------------------+-------------------------------+
+                                |
+ +------------------------------+-------------------------------+
+ |  THE BOARD  (prototype schematic and PCB): dividers, buffers,   |
+ |  drivers, transceivers between the chip's pins and the engine.  |
+ +--------------------------------------------------------------+
+```
+
+**The boundary is one C struct, `ecu_io`**, in `firmware/core/ecu.h`. For
+example:
+
+- the chip layer writes `io.v_clt` (coolant sensor volts) and `io.ignition`
+  (1 = key on);
+- the core writes `io.meter_duty` (metering valve, 0 to 1), `io.inj[]`
+  (when and how long to fire each injector) and `io.main_relay`;
+- the chip layer then turns `io.meter_duty` into a PWM on pin 88.
+
+The core has four entry points: `ecu_init` (once), `ecu_tick_1ms` (every
+millisecond), `ecu_crank_edge` and `ecu_cam_edge` (on each tooth), plus
+`ecu_background` from the main loop.
+
+Because of this split, the same core runs on the PC simulator, on this
+STM32, and later on the S32K148: only the chip layer changes.
+
+### Where do I change...?
+
+| I want to change | Where it lives | Layer |
+|---|---|---|
+| a gain, limit, time or table (for example the overspeed rpm) | `firmware/core/*.h` and `*.c` (the models read the same numbers) | core |
+| engine behaviour (when to stop, how to govern) | the Simulink model and its script, and the hand-written C twin in `firmware/core` | core |
+| what a switch input **means** (for example open = coolant low) | `firmware/stm32/app_main.c`, `read_inputs` | chip |
+| an analog input's **scaling** (after a divider change on the board) | `firmware/stm32/board.h`, the `G_...` constants | chip (and board) |
+| a **PWM frequency** (metering valve, EGR) | `board.h` (and the timer's prescaler in `app_main.c`) | chip |
+| the **CAN bit rate** | `firmware/stm32/can.c` | chip |
+| **what** the CAN messages say | `firmware/core/j1939.c` and the `ecu_j1939` model | core |
+| which **chip pin** a signal uses | `prototype/stm32_pins.py` and `board.h`, **and the board** | chip and board |
+| the injector **currents** (peak, hold) | `board.h`, the `INJ_...` constants | chip |
+| the **clock** or the **flash map** | `clock.c`, `board.h`, `build.py` | chip (rarely) |
+
+---
+
+## 3. What happens from power-on
+
+### 3.1 Start-up (`main` in `app_main.c`), in order
+
+1. **`pins_safe()`** (`gpio.c`): every output that drives a power stage is
+   written **low before** it is made an output, so no injector, valve or relay
+   can switch on by accident. The board's pull-down resistors hold them until
+   then.
+2. **`clock_init()`** (`clock.c`): starts the 8 MHz crystal and raises the
+   CPU to 170 MHz. If the crystal does not start within about 100 ms, it runs
+   from the chip's internal 16 MHz oscillator instead, and the LED blinks at
+   2 Hz to say so.
+3. **`adc_init()`**, **`meter_init()`**, **`adc_mu_init()`**, **`egr_init()`**:
+   the analog inputs, the metering valve PWM and its current sampling, the EGR
+   bridge PWM.
+4. **`ecu_init(&io)`**: the core starts.
+5. **Stored data**: the fault memory and the end-of-line record are read from
+   flash (only if the flash is in dual-bank mode, see 4.7).
+6. **`read_inputs()`** once, so the core sees real values from the start.
+7. **`timebase_init()`**, **`inj_hw_init()`**: the microsecond clock, crank
+   and cam capture, the injector stage.
+8. **`can_init()`** twice (J1939 and service), **`usb_init()`**.
+9. **`systick_1ms()`**: the 1 ms heartbeat starts.
+10. **The main loop**, for ever: `ecu_background` (saves, the watchdog
+    check-in), flash writes, USB, and a reset if one was asked for.
+
+### 3.2 Every millisecond (`SysTick_Handler`)
+
+```
+read_inputs()        pins and ADC values  -> io (volts at the connector, switch states)
+ecu_tick_1ms()       the core: governor, rail, faults, J1939 ...  -> io outputs
+inj_hw_sync()        hand new injection commands to the injector stage
+write_outputs()      io outputs -> PWM duty, relay, watchdog kick, LED
+can_pump(0), (1)     send queued CAN frames on both channels
+```
+
+It also measures how long all this took, in CPU cycles, and keeps the longest
+in `tick_max_cycles`. The budget is 170 000 cycles (1 ms at 170 MHz), but the
+target is **under about 40 000**, so that the same work will fit the
+production chip (80 000 cycles per ms at 80 MHz) with a 2× margin.
+
+### 3.3 On events (interrupts)
+
+| Event | Handler | What it does |
+|---|---|---|
+| a crank tooth | `TIM2_IRQHandler` (capture channel 2) | gives the core the tooth's exact time: `ecu_crank_edge(&io, TIM2->CCR2)` |
+| a cam edge | the same handler (channel 3) | `ecu_cam_edge(&io, TIM2->CCR3)` |
+| an injection's start or end time | TIM5 compare (`inj_hw.c`) | switches the injector gates on time |
+| the injector current crosses a limit | ADC1 watchdog (`inj_hw.c`) | peak reached, hold band, over-current |
+| a CAN frame arrives | FDCAN1, FDCAN2 | hands it to the core |
+
+### 3.4 Who may interrupt whom (priorities)
+
+Lower number = more urgent.
+
+| Priority | What | Why |
+|---|---|---|
+| 0 | injection timing (TIM5) and injector current (ADC1) | a late injector edge is wrong fuel; nothing may delay it |
+| 2 | 1 ms tick, crank and cam capture, both CANs | the core's entry points, all at one level so they never interrupt each other |
+| 3 | USB | the least urgent |
+| (none) | the main loop | runs whenever nothing else is |
+
+---
+
+## 4. The chip's parts, one by one
+
+### 4.1 The clock: 8 MHz to 170 MHz
+
+- **Crystal Y301, 8 MHz** (`HSE_HZ`). Accurate, so CAN bit timing and
+  microseconds are right.
+- **The PLL multiplies it:** 8 MHz ÷ 2 × 85 = 340 MHz, ÷ 2 = **170 MHz**
+  (`SYSCLK_HZ`), the chip's maximum.
+- **Flash wait states 4, voltage range 1 boost:** the chip's rules for
+  running at 170 MHz, set before the speed goes up.
+- **All buses at 170 MHz,** so every timer counts at 170 MHz before its
+  prescaler.
+- **Fallback:** no crystal → the internal 16 MHz oscillator (÷ 4 × 85 ÷ 2,
+  also 170 MHz, but less accurate). The LED then blinks at 2 Hz.
+- **USB** has its own 48 MHz oscillator (HSI48), trimmed by the USB signal
+  itself.
+
+### 4.2 Pins (GPIO)
+
+Each pin is set to one of: **input**, **output**, **alternate function**
+(belongs to a peripheral, such as a timer or CAN; the number `AF` says
+which), or **analog** (for the ADC).
+
+- **Names:** `board.h` gives every pin a name, for example
+  `#define P_MU_PWM PIN('E', 1)` is port E, pin 1 ("PE1").
+- **Three helpers** (`gpio.c`): `pin_mode(p, mode, af)`, `pin_set(p, on)`,
+  `pin_get(p)`.
+- **No internal pull-ups or pull-downs:** the board has its own resistors.
+- **Switch inputs are inverted by the board.** Each switch input goes through
+  an NPN transistor buffer, so the chip pin (the "pad") reads the opposite of
+  the connector. `read_inputs` turns the pad into what the core expects:
+
+| Input | Connector pin | Chip pin | Code in `read_inputs` | Core sees 1 when |
+|---|---|---|---|---|
+| ignition | 71 | PC10 | `io.ignition = !pin_get(P_IGNITION)` | 12 V on pin 71 (key on) |
+| water in fuel | 21 | PD8 | `io.wif = !pin_get(P_WIF)` | 12 V on pin 21 (water) |
+| stop switch | 25 | PD10 | `io.stop_sw = pin_get(P_STOP)` | pin 25 grounded (stop) |
+| diagnosis request | 14 | PD9 | `io.diag_sw = pin_get(P_DIAG)` | pin 14 grounded |
+| droop switch | 23 | PE5 | `io.droop_sw = pin_get(P_DROOP)` | pin 23 grounded (droop on) |
+| coolant level | 43 | PE4 | `io.clt_low = !pin_get(P_COOLANT_SW)` | pin 43 **open** (level low) |
+
+Why the `!` differs: a 12 V "active-high" input turns the transistor on and
+pulls the pad **low**, so `!` makes it 1. A contact-to-ground input turns the
+transistor **off**, the pad goes **high**, so no `!` is needed. The coolant
+level is the exception in meaning: closed means "level OK", so the core's
+`clt_low` is the opposite again.
+
+### 4.3 Timers: time, capture and PWM
+
+A timer is a counter that counts clock ticks. The **prescaler** (`PSC`)
+divides the clock first: the counter steps at 170 MHz ÷ (PSC + 1). The
+**auto-reload** (`ARR`) is where it wraps back to 0. A **compare** value
+(`CCR`) inside that range switches a pin (PWM) or raises an interrupt; a
+**capture** stores the count at the moment a pin changes.
+
+| Timer | Bits | Clock after prescaler | Job | File |
+|---|---|---|---|---|
+| **TIM2** | 32 | 1 MHz (counts µs) | the ECU's microsecond clock; captures crank teeth (PD4, channel 2) and cam edges (PD7, channel 3) | `timebase.c` |
+| **TIM5** | 32 | 1 MHz, started together with TIM2 | injection start and end times (compare) | `timebase.c`, `inj_hw.c` |
+| **TIM20** | 16 | 56.67 MHz (PSC 2) | **metering valve PWM**, channel 4 on PE1 → pin 88, 1 kHz; channel 1 marks the middle of the on-time, when the ADC samples the coil current | `app_main.c` `meter_init` |
+| **TIM1** | 16 | 56.67 MHz (PSC 2) | **EGR bridge PWM**, channels 1 and 2 on PA8, PA9 → pins 59, 81, 1 kHz | `app_main.c` `egr_init` |
+| **SysTick** | 24 | 170 MHz | the 1 ms heartbeat | `clock.c` |
+
+- **Why two 32-bit timers for time?** One timer has one interrupt priority.
+  Crank capture is priority 2, injection is priority 0, so they need two
+  timers counting the same microseconds.
+- **The µs clock wraps** after 2³² µs, about 71.6 minutes. All time sums use
+  unsigned subtraction, which handles the wrap.
+- **PWM sums, metering valve:** ARR = 170 000 000 ÷ 3 ÷ 1000 − 1 = **56 665**.
+  A duty of 0.5 puts CCR4 at 28 333.
+- **Crank input filter:** the capture ignores pulses shorter than 8 clock
+  ticks (a digital noise filter, `IC2F` = 3).
+
+### 4.4 The ADC: measuring voltages
+
+An ADC turns a voltage on a pin into a number. Ours: 12 bits, so
+**0 V → 0** and **3.3 V → 4095**.
+
+- **Three ADCs are used:**
+    - **ADC2** scans 12 channels in a loop: coolant, oil, rail, boost, EGR
+    position, battery (two), sync input, boost rail monitor, EGR current,
+    metering current, charge-air temperature (`ADC2_CHANNELS` in `board.h`).
+    - **ADC3** scans the 5 V sensor supply monitor, the barometer and the
+    chip's internal reference (VREFINT).
+    - **ADC1** belongs to the injector stage: the two injector current shunts,
+    about every 0.45 µs.
+- **DMA** copies each result into memory by itself, so the 1 ms tick just
+  reads the latest value: no waiting.
+- **Oversampling 16×:** the ADC averages 16 conversions into one result, so
+  noise is smaller.
+- **VREFINT correction:** the chip's supply is not exactly 3.3 V; each scan
+  measures the internal reference and corrects every reading
+  (`adc_vdda()`).
+- **The metering current** is sampled at the middle of each PWM on-time
+  (triggered by TIM20 channel 1), where it equals the average coil current.
+
+**From ADC number to connector volts.** The board shrinks each sensor's
+voltage to fit 0 to 3.3 V. `read_inputs` divides by the board's ratio to get
+back the volts at the connector, which is what the core wants:
+
+```
+pin volts       = count × VDDA ÷ 4095
+connector volts = pin volts ÷ ratio          (ratio from board.h)
+```
+
+| Constant (`board.h`) | Value | Circuit | Used for |
+|---|---|---|---|
+| `G_RATIO` | 16/26 = 0.615 | 10k / 16k divider | coolant, rail, EGR position, charge-air |
+| `G_DIFF` | 0.5 | INA592 difference amplifier, gain ½ | oil, boost |
+| `G_VBAT` | 10/130 = 0.077 | 120k / 10k | battery |
+| `G_5V_MON` | 15/25 = 0.6 | 10k / 15k | 5 V sensor supply |
+| `G_SYNC` | 10/32 = 0.3125 | 22k / 10k | pin 09 sync input |
+| `G_BOOST_MON` | 24.9/1022.9 | 2 × 499k / 24.9k | the 100 V injector boost rail |
+| `A_PER_V_MU` | 1.0 A per V | 50 mΩ shunt × gain 20 | metering valve current |
+| `A_PER_V_EGR` | 2.5 A per V | 20 mΩ × 20 | EGR current |
+| `A_PER_V_INJ` | 10 A per V | 5 mΩ × 20 | injector current |
+
+**Worked examples:**
+
+- Coolant at 20 °C: the sensor pin is 2.49 V; × 16/26 = 1.53 V at the chip;
+  that reads about 1904. Back: 1904 × 3.3 ÷ 4095 ÷ 0.615 = 2.49 V.
+- Battery 13.5 V: × 10/130 = 1.04 V at the chip, about 1289.
+- Injector at its 18 A peak: 18 × 0.1 = 1.8 V at the chip.
+
+`prototype/check_io.py` checks every one of these ratios against the actual
+resistors in the schematic, starting from the channel the firmware reads.
+
+### 4.5 CAN: talking to the DSE and the service tool
+
+| | CAN 1 | CAN 2 |
+|---|---|---|
+| Purpose | J1939 to the DSE controller | service link (UDS) for KOEL's tester and our tool |
+| Speed | 250 kbit/s | 1 Mbit/s |
+| Chip pins | PD0 (RX), PD1 (TX) | PB5 (RX), PB6 (TX) |
+| Connector pins | 55 (H), 77 (L) | 87 (H), 86 (L) |
+| Peripheral | FDCAN1 | FDCAN2 |
+
+**How the bit rate is set** (`can.c`). The CAN clock is 170 MHz. A bit is
+divided into **time quanta** (tq):
+
+```
+bit rate     = 170 000 000 ÷ (BRP × (1 + TSEG1 + TSEG2))
+sample point = (1 + TSEG1) ÷ (1 + TSEG1 + TSEG2)
+```
+
+- 250 kbit/s: BRP 17, TSEG1 34, TSEG2 5 → 170 000 000 ÷ (17 × 40) =
+  250 000; sample point 35/40 = 87.5 % (what J1939 asks for).
+- 1 Mbit/s: BRP 10, TSEG1 14, TSEG2 2 → 170 000 000 ÷ (10 × 17) =
+  1 000 000; sample point 15/17 = 88.2 %.
+
+There are no filters in the chip: every frame goes to the core, which ignores
+what is not for it.
+
+### 4.6 Interrupts
+
+An interrupt makes the CPU stop what it is doing, run a short function (a
+"handler"), and go back. Section 3.4 lists ours. Two rules keep them safe:
+
+- handlers are short: read a value, call the core, return;
+- the main loop "masks" priority 2 while it copies shared data, so the tick
+  cannot change it halfway (`core_mask()` / `core_unmask()`).
+
+### 4.7 Flash memory: program and stored data
+
+The 512 KiB flash is split in two banks. Code runs from bank 1; stored data
+lives in bank 2, so writing data never stalls the running program.
+
+| Address | What |
+|---|---|
+| 0x08000000 | the **bootloader**, 32 KiB: starts first, checks the application, can load a new one over USB or CAN |
+| 0x08008000 | the application's header (written last, so a half-loaded program is never started) |
+| 0x08008200 | the **application** (the ECU program) |
+| 0x0807C000, 0x0807D000 | **fault memory**, two copies, 4 KiB each |
+| 0x0807F000, 0x0807F800 | **end-of-line record** (trims, serial number), two copies |
+
+**Option bytes:** the chip must have **DBANK = 1** (dual bank, as it ships).
+If not, the program runs but saves nothing.
+
+### 4.8 The watchdog: a second opinion
+
+An external supervisor chip (TPS3850) watches pin `P_WDT_KICK` (PC11). The core
+toggles `io.wdg` every 5 ms (a falling edge every 10 ms), **but only while
+the main loop has run in the last 50 ms**. If the program hangs, the kicks
+stop, the supervisor resets the chip and also turns the injector gates off in
+hardware (the `GATE_KILL` line, in about 23 ns). Bring-up checks this first: "the watchdog pin must show a falling
+edge every 10 ms".
+
+### 4.9 USB
+
+A USB-C serial port (CDC, TinyUSB). The service tool
+(`firmware/tools/ecu_service.py`) uses it to read faults, write the
+end-of-line record and load new firmware without a programmer.
+
+### 4.10 The injector stage, simply
+
+The board has no injector driver chip: seven transistor switches, two current
+shunts, and firmware (`inj_logic.c` decides, `inj_hw.c` switches).
+
+1. **Start** (TIM5 says it is time): the low side of the cylinder and the
+   bank's 100 V switch turn on. The current rises fast, about 0.5 A per µs.
+2. **Peak:** ADC1 watches the shunt; at **18 A** the 100 V switch turns off.
+   The needle has lifted.
+3. **Hold:** the battery switch chops to keep the current between **9 and
+   11 A**.
+4. **End** (TIM5): everything off.
+
+**Safety rules,** separate from the core: no peak within 60 µs ends the
+injection; over 26 A ends it; never longer than 5 ms; a start found more than
+50 µs late is skipped; two injections at once are refused.
+`firmware/stm32/test_inj.c` tests all of this on a coil model on the PC.
+
+### 4.11 The status LED
+
+| LED | Meaning |
+|---|---|
+| blinks 1 Hz | running, engine stopped |
+| blinks 5 Hz | cranking or running |
+| on steady | SHUTDOWN |
+| blinks 2 Hz | the crystal failed; running on the internal oscillator |
+
+---
+
+## 5. The pins in one table
+
+The signals the firmware uses: from the engine connector to the chip, and the
+name in the code.
+
+| Connector pin | Signal | Chip pin | Chip part | Name in code |
+|---|---|---|---|---|
+| 52, 74 | crank sensor (through a comparator) | PD4 | TIM2 capture ch 2 | `P_CRANK` |
+| 46 | cam sensor | PD7 | TIM2 capture ch 3 | `P_CAM` |
+| 73 / 29 / 07 | injector low side, cylinders 1 / 2 / 3 | PC6 / PC7 / PC8 | output | `P_INJ_LS1..3` |
+| 03 | injector bank A (cyl 1, 3), 100 V switch | PC9 | output | `P_INJ_HS_A` |
+| 05 | injector bank B (cyl 2), 100 V switch | PE2 | output | `P_INJ_HS_B` |
+| (03 / 05) | battery hold switches, banks A / B | PE3 / PF2 | output | `P_INJ_HS_A_BAT`, `_B_BAT` |
+| (shunts) | injector currents, banks A / B | PA2 / PA3 | ADC1 ch 3 / 4 | `ADC1_CH_BANK_A/B` |
+| 88 | metering valve PWM | PE1 | TIM20 ch 4 (AF6) | `P_MU_PWM` |
+| (shunt) | metering valve current | PA6 | ADC2 ch 3 | `AN_I_MU` |
+| 59 / 81 | EGR bridge legs | PA8 / PA9 | TIM1 ch 1 / 2 (AF6) | `P_EGR_IN1`, `P_EGR_IN2` |
+| — | EGR bridge enable | PA10 | output | `P_EGR_EN` |
+| (shunt) | EGR current | PA7 | ADC2 ch 4 | `AN_I_EGR` |
+| 50 | main relay | PD5 | output | `P_RLY_MAIN` |
+| — | boost converter off | PD14 | output | `P_BOOST_DIS` |
+| — | watchdog kick | PC11 | output | `P_WDT_KICK` |
+| — | status LED | PB7 | output | `P_LED` |
+| 71 | ignition | PC10 | input | `P_IGNITION` |
+| 21 | water in fuel | PD8 | input | `P_WIF` |
+| 14 | diagnosis request | PD9 | input | `P_DIAG` |
+| 25 | stop switch | PD10 | input | `P_STOP` |
+| 23 | droop switch | PE5 | input | `P_DROOP` |
+| 43 | coolant level | PE4 | input | `P_COOLANT_SW` |
+| 33 | coolant temperature | PC2 | ADC2 ch 8 | `AN_CLT` |
+| 80 | oil pressure | PC4 | ADC2 ch 5 | `AN_OIL` |
+| 35 | rail pressure | PC5 | ADC2 ch 11 | `AN_RAIL` |
+| 41 | boost pressure | PC0 | ADC2 ch 6 | `AN_BOOST` |
+| 79 | charge-air temperature | PC1 | ADC2 ch 7 | `AN_BOOST_T` |
+| 37 | EGR position | PC3 | ADC2 ch 9 | `AN_EGR_POS` |
+| 09 | sync input from the GCU | PB2 | ADC2 ch 12 | `AN_SYNC` |
+| 04 / 06 | battery feeds | PA0 / PA1 | ADC2 ch 1 / 2 | `AN_VBAT`, `AN_VBAT2` |
+| — | 100 V boost rail monitor | PB11 | ADC2 ch 14 | `AN_BOOST_MON` |
+| — | 5 V sensor supply monitor | PB1 | ADC3 | `AN_5V` |
+| — | barometer (on the board) | PB0 | ADC3 | `AN_BARO` |
+| 55 / 77 | CAN 1 (through a transceiver) | PD0 / PD1 | FDCAN1 (AF9) | `P_CAN1_RX/TX` |
+| 87 / 86 | CAN 2 (through a transceiver) | PB5 / PB6 | FDCAN2 (AF9) | `P_CAN2_RX/TX` |
+
+The full table of all 100 chip pins is in the MCU design guide, section 3.1;
+`prototype/mcu_pin_table.py --check` keeps it current.
+
+**Three checks guard the pins**, and all run in `./verify.sh`:
+
+- `prototype/stm32_pins.py`: each signal's pin really has that function, by
+  ST's own pin data;
+- `firmware/stm32/build.py --check`: `board.h` agrees with `stm32_pins.py`
+  and with ST's alternate-function numbers;
+- `prototype/check_io.py`: the schematic around each pin matches what the
+  firmware assumes (ratios, polarity, edges, which injector is which).
+
+---
+
+## 6. Making changes yourself: recipes
+
+### 6.0 The rules for every change
+
+1. **Know which layer** (section 2's table). Change only that.
+2. **Change one thing at a time.**
+3. **Run the checks** listed in the recipe, then `./verify.sh` (Git Bash, in
+   the project folder). Only **ALL PASS** is a pass.
+4. **Write it down** in `docs/decisions-log.md`: what changed, why, and the
+   evidence (a measurement, a datasheet).
+5. **Commit** only after ALL PASS. If unsure, keep the change uncommitted and
+   ask.
+
+The build itself is one command (Git Bash):
+
+```bash
+.venv/Scripts/python firmware/stm32/build.py --check   # build all images, check the pins
+.venv/Scripts/python firmware/stm32/test_image.py      # check what it built
+```
+
+The images land in `firmware/stm32/build/`. The one that goes on the engine
+is `app_model_signed.hex` (the Simulink-generated build).
+
+### 6.1 Change a calibration number (core)
+
+**Example:** the overspeed limit, 1650 rpm.
+
+1. Find it: `grep -rn "OVERSPEED_RPM" firmware/core` → `safety.h`.
+2. Change the number in the `#define`.
+3. The Simulink model uses the same number, read by `ecu_params.m`.
+   In MATLAB, from the `model` folder, rebuild that one model and then its
+   C: `build_all({'ecu_safety'})`, then `gen_code({'ecu_safety'})` (which
+   writes `firmware/gen/ecu_safety/`).
+4. `./verify.sh --matlab`. The back-to-back test compares the hand-written C
+   and the model's C; both now use the new number, so they still agree.
+
+**Watch out:** never run `build_all()` with no argument: it rebuilds all 27
+models.
+
+### 6.2 Change what a switch input means (chip layer)
+
+**Example:** if pin 43's switch turns out to be closed when the coolant is
+**low** (today the code assumes closed = level OK).
+
+1. In `firmware/stm32/app_main.c`, `read_inputs`, the line is
+   `io.clt_low = (uint8_t)!pin_get(P_COOLANT_SW);`. Remove the `!`.
+2. In `prototype/check_io.py`, the table `SWITCH_SENSE` says what each input
+   means when it is 1: change `"clt_low": "open"` to `"closed"`. This is how
+   the check knows the new meaning was intended.
+3. `build.py --check`, `check_io.py`, then `./verify.sh`.
+
+**Watch out:** this only changes the **meaning**. Changing the **electrical
+type** (for example, a water-in-fuel sensor that pulls to ground instead of
+giving 12 V) also needs a change on the board, such as a pull-up resistor.
+Then it is a schematic change (SOP 2).
+
+### 6.3 Change the metering valve PWM frequency (chip layer)
+
+**Example:** if a scope on the old ECU's pin 88 shows about 180 Hz.
+
+The frequency is `METER_PWM_HZ` in `board.h` (1000 today). But there is a
+catch: **TIM20 is a 16-bit timer**, so ARR must stay at or below 65 535.
+With today's prescaler (PSC 2, 56.67 MHz) the lowest frequency that fits is
+56 666 667 ÷ 65 536 ≈ **865 Hz**. For 180 Hz the prescaler must change too.
+
+1. `board.h`: `#define METER_PWM_HZ 180u`.
+2. `app_main.c`, `meter_init`: change the prescaler and the matching divider
+   **together**:
+
+```c
+TIM20->PSC = 16;                                   /* 170 MHz / 17 = 10 MHz */
+meter_arr = SYSCLK_HZ / 17u / METER_PWM_HZ - 1u;   /* 10 MHz / 180 - 1 = 55 554 */
+```
+
+At 165 Hz ARR is 60 605, at 195 Hz 51 281: all fit.
+
+3. The current sample at mid on-time follows by itself (`CCR1 = CCR4 / 2`).
+4. **Also look again at:**
+    - the circuit simulation of the valve driver
+     (`sim/blocks/metering_unit_pwm.cir`), which compares 100 Hz, 1 kHz and
+     10 kHz: 180 Hz is near its 100 Hz case, where the coil current ripples
+     much more; read its notes;
+    - the current loop's gains (`MU_KP`, `MU_KI` in `actuate.h`), tuned for a
+     coil time constant of 3 ms;
+    - the board model's CubeMX file (`model/mcu/ecu25kva_g474/ecu25kva_g474.ioc`:
+     TIM20 PSC 2, ARR 56 665) if you use the bring-up program.
+5. `build.py --check`, `test_image.py`, `./verify.sh`; then the bench: scope
+   pin 88 and check the frequency.
+
+### 6.4 Change the EGR PWM frequency
+
+The same as 6.3, with `EGR_PWM_HZ` in `board.h` and TIM1 in `egr_init`
+(also 16-bit, PSC 2: lowest about 865 Hz without a prescaler change).
+
+### 6.5 Change the CAN bit rate
+
+**Example:** the DSE set to 500 kbit/s (it must match the DSE exactly).
+
+1. In `firmware/stm32/can.c`, the `NBTP` line for channel 1. Choose BRP,
+   TSEG1, TSEG2 with section 4.5's formula. For 500 kbit/s: BRP 17, total
+   20 tq: TSEG1 16, TSEG2 3 → 170 000 000 ÷ (17 × 20) = 500 000; sample
+   point 17/20 = 85 %. Keep SJW at most TSEG2.
+2. Update the comment at the top of `can.c`.
+3. `build.py --check`, `./verify.sh`; on the bench, check that the DSE shows
+   our values (engine speed, coolant).
+
+### 6.6 Change the crank or cam edge
+
+`board.h`: `CRANK_FALLING 1`, `CAM_FALLING 1` (1 = falling edge is a tooth).
+Bring-up step 3 checks this on the scope. **First** check the sensor wiring:
+if the crank sensor's two wires are swapped (pin 52 and 74), the edge flips.
+Fix the wiring rather than the code if the harness is wrong. `check_io.py`
+checks the setting against the circuit.
+
+### 6.7 Change the injector currents
+
+When the injector's part number and data are known: `board.h`,
+`INJ_PEAK_A` (18), `INJ_HOLD_LO_A` (9), `INJ_HOLD_HI_A` (11), `INJ_OVER_A`
+(26). Run `./verify.sh` (its "injector sequencing, coil model" step runs
+`test_inj.c`). If the new coil is very different (not 200 µH, 0.5 Ω),
+change the coil model in `test_inj.c` too, and re-run the injector circuit
+simulation.
+
+### 6.8 Change an analog input's scaling
+
+If the board's divider changes (for example 10k / 16k becomes 10k / 20k):
+
+1. Schematic first (SOP 2), then `board.h`: the matching `G_...` constant.
+2. `check_io.py` compares the constant with the resistors in the schematic:
+   it must pass.
+
+### 6.9 Move a signal to another chip pin (big change)
+
+Only before a board is made, or for a new board revision: the copper on an
+existing board cannot move.
+
+1. `prototype/stm32_pins.py`: change the signal's pin in `ASSIGN`.
+   Run it: it refuses a pin that lacks the function (by ST's data).
+2. `board.h`: the `P_...` macro (and the `AF` number if it is a peripheral
+   pin). For an analog input, the channel number in `ADC2_CHANNELS`.
+3. Regenerate the prototype schematic and board (SOP 2: `gen_prototype.py`,
+   `gen_board.py`), then `test_prototype.py`.
+4. `build.py --check`, `check_io.py`, `mcu_pin_table.py --check` (and paste
+   the new table into the MCU design guide), then `./verify.sh --boards`.
+
+### 6.10 Add a new input or output (biggest change)
+
+It touches every layer: a pin (6.9), a reading in `read_inputs`, a new field
+in `ecu_io` (and `ECU_ABI_VERSION` goes up, so the PC simulator knows), the
+core's use of it, and the Simulink model if logic changes. Plan it, write it
+in the decisions log first, and do it in small steps with `./verify.sh`
+after each.
+
+---
+
+## 7. Putting it on a board (when the board exists)
+
+You need an **ST-LINK V3** probe on connector **J301** and
+**STM32CubeProgrammer** (free from ST; not installed yet).
+
+1. **Bring-up first:** follow `prototype/docs/bring-up.md` step by step. It
+   starts with no power, then a current-limited supply.
+2. **First program:** `app_standalone.hex` (the hand-written build alone,
+   no bootloader):
+
+```bash
+STM32_Programmer_CLI -c port=SWD -w firmware/stm32/build/app_standalone.hex -v -rst
+```
+
+Look for: the LED blinking at 1 Hz; the watchdog pin falling every 10 ms.
+
+3. **Normal program:** the bootloader plus the model build:
+
+```bash
+STM32_Programmer_CLI -c port=SWD -w firmware/stm32/build/boot.hex -w firmware/stm32/build/app_model_signed.hex -v -rst
+```
+
+4. **Later updates without a probe,** over USB with the service tool
+   (`firmware/stm32/README.md` gives the command).
+
+**Useful values to read with the debugger** (STM32CubeIDE or CubeProgrammer,
+"live expressions"):
+
+| Variable | What it tells you |
+|---|---|
+| `tick_max_cycles` | the longest 1 ms tick in CPU cycles: should be under about 40 000 |
+| `crank_overcap`, `cam_overcap` | edges that came before the last was read: noise or a bad signal |
+| `flash_fails` | failed flash writes |
+| `ecc_hits` | flash read errors caught |
+| `io` | the whole core interface: every input and output live |
+
+---
+
+## 8. The separate board model
+
+`model/mcu/mcu_g474.slx` is a different, small program: made with MathWorks'
+STM32 blockset and STM32CubeMX, from the project's `.ioc` file. It sets up the
+same clock, ADCs, TIM20 PWM and pin levels as the ECU firmware, and is meant
+for bring-up tests. It is **not** the engine program. `test_mcu_g474.m`
+checks it (37 checks, including generating it with CubeMX and compiling it).
+`docs/mcu-model-guide.md` explains it.
+
+---
+
+## 9. Common mistakes
+
+| Mistake | What happens | Avoid it |
+|---|---|---|
+| Changing `METER_PWM_HZ` below about 865 Hz alone | ARR overflows 16 bits: the wrong frequency | change the prescaler too (6.3) |
+| Removing a `!` in `read_inputs` without `SWITCH_SENSE` | `check_io.py` fails | change both (6.2) |
+| Changing a pin in `board.h` only | `build.py --check` fails | change `stm32_pins.py` too, and the board |
+| Making an output pin an output before writing it low | a power stage may switch on at start | `pins_safe()` writes low first: keep that order |
+| Long work in an interrupt handler | the tick overruns; injections late | keep handlers short; check `tick_max_cycles` |
+| A `double` in chip code | slow software maths | use `float` (single) |
+| Flash in single-bank mode | nothing saved | option byte DBANK = 1 |
+| Editing generated code in `firmware/gen` | overwritten at the next `gen_code` | change the model, then regenerate |
+
+---
+
+## 10. Words used in this guide
+
+| Word | Meaning |
+|---|---|
+| Register | a memory address inside the chip that controls a peripheral |
+| Peripheral | a hardware block on the chip with one job (timer, ADC, CAN) |
+| GPIO | general-purpose input/output: a pin the program reads or sets |
+| Alternate function (AF) | a pin handed to a peripheral instead of the program |
+| Pad | the chip's pin itself, as opposed to the connector pin |
+| Prescaler (PSC) | divides a timer's clock |
+| ARR | the count where a timer wraps; sets the PWM frequency |
+| CCR | a compare or capture value; sets the PWM duty, or holds an edge's time |
+| PWM | a fast on-off signal whose on-fraction (duty) sets the average |
+| ADC | turns a voltage into a number (0 to 4095 here) |
+| DMA | copies data between peripherals and memory without the CPU |
+| Oversampling | averaging several conversions into one |
+| Interrupt, handler | a hardware event that runs a short function at once |
+| Priority | which interrupt may break into which |
+| SysTick | the Cortex-M's own timer: our 1 ms heartbeat |
+| PLL | a circuit that multiplies a clock |
+| Bootloader | a small program that starts first and can load the main program |
+| Option bytes | settings stored in the chip, such as dual-bank flash |
+| Watchdog | a circuit that resets the chip if the program stops kicking it |
+| SWD, ST-LINK | the two-wire debug connection, and ST's probe for it |
+| `ecu_io` | the one C struct between the chip layer and the engine logic |
