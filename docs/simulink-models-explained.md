@@ -329,13 +329,21 @@ itself, so a few labels overlap in the prints. Open the model in Simulink to
 see any picture closely: the governor (`ecu_gov`) in particular is easier to
 read on screen.
 
+The four control loops (B1, B2, D2, D4) have a second picture: the model
+drawn as a PID block diagram (`docs/draw_pid.py`), easier to follow than the
+print.
+
 ### Group A: start here
 
 #### A1. `ecu_safety`: should the engine stop now?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_safety as saved](img/models/ecu_safety.png)
 
 *`ecu_safety.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** every millisecond, checks three reasons to cut the fuel at
@@ -378,9 +386,13 @@ end
 
 #### A2. `ecu_railset`: how much rail pressure for this much fuel?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_railset as saved](img/models/ecu_railset.png)
 
 *`ecu_railset.slx` as saved: one 1-D Lookup Table between its input and its output.*
+
+</div>
 
 
 - **What it does:** looks up the rail pressure target from the fuel quantity.
@@ -397,9 +409,13 @@ end
 
 #### A3. `ecu_soi`: when should injection start?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_soi as saved](img/models/ecu_soi.png)
 
 *`ecu_soi.slx` as saved: one 1-D Lookup Table between its input and its output.*
+
+</div>
 
 
 - **What it does:** looks up the start of injection, in crank degrees before
@@ -413,9 +429,13 @@ end
 
 #### A4. `ecu_egrtgt`: how far should the EGR valve open?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_egrtgt as saved](img/models/ecu_egrtgt.png)
 
 *`ecu_egrtgt.slx` as saved: one 1-D Lookup Table between its input and its output.*
+
+</div>
 
 
 - **What it does:** looks up the exhaust gas recirculation valve's target
@@ -429,9 +449,13 @@ end
 
 #### A5. `ecu_injdur`: how long to open the injector?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_injdur as saved](img/models/ecu_injdur.png)
 
 *`ecu_injdur.slx` as saved.*
+
+</div>
 
 
 - **What it does:** turns the fuel quantity and the rail pressure into the
@@ -468,11 +492,41 @@ dur_us = 0 if fuel_mg <= 0                no fuel, no pulse
 
 ### Group B: controllers with memory
 
+Four models are control loops of the PID kind: `ecu_rail` and `ecu_gov` here,
+`ecu_mucur` (D2) and `ecu_egrpos` (D4) further on. Each has a second picture
+under its saved model: the same model drawn as a PID block diagram, with the
+P, I and D paths, the models' own block names, and the gains from the C
+headers in blue. The picture below shows how the four connect. What P, I and
+D mean is in the learning plan, "Before Day 8: PID in plain words".
+
+<div markdown="1" style="break-inside: avoid">
+
+![How the four control loops connect](img/pid/cascade.png)
+
+*How the four loops connect. Shaded: the four PID models; grey: tables and
+other models; white: the engine and the circuits.*
+
+</div>
+
 #### B1. `ecu_rail`: hold the rail pressure on target
+
+<div markdown="1" style="break-inside: avoid">
 
 ![ecu_rail as saved](img/models/ecu_rail.png)
 
 *`ecu_rail.slx` as saved.*
+
+</div>
+
+
+<div markdown="1" style="break-inside: avoid">
+
+![ecu_rail as a PID diagram](img/pid/rail.png)
+
+*The same model as a PID diagram: block names from `mdl_ecu_rail.m`, gains
+from `rail.h` (blue).*
+
+</div>
 
 
 - **What it does:** a PI controller. It compares the rail pressure with its
@@ -516,9 +570,22 @@ duty  = integ + 0.002 × err,                          kept between 0 and 1
 
 #### B2. `ecu_gov`: hold the engine at 1500 rpm
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_gov as saved](img/models/ecu_gov.png)
 
 *`ecu_gov.slx` as saved.*
+
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
+![ecu_gov as a PID diagram](img/pid/gov.png)
+
+*The same model as a PID diagram: block names from `mdl_ecu_gov.m`, gains
+from `govern.h` (blue). The setpoint blocks are drawn as one grey box.*
+
+</div>
 
 
 - **What it does:** the speed governor: compares the speed with its target and
@@ -568,13 +635,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C1. `ecu_wifg`: water in fuel, without false alarms
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_wifg as saved](img/models/ecu_wifg.png)
 
 *`ecu_wifg.slx` as saved: its ports wired to the Stateflow chart `WaterInFuel`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart WaterInFuel](img/models/ecu_wifg_chart.png)
 
 *Inside the chart `WaterInFuel`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** the water-in-fuel sensor (pin 21) can flicker. This chart
@@ -613,13 +688,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C2. `ecu_deb`: one fault's debounce and healing
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_deb as saved](img/models/ecu_deb.png)
 
 *`ecu_deb.slx` as saved: its ports wired to the Stateflow chart `Debounce`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart Debounce](img/models/ecu_deb_chart.png)
 
 *Inside the chart `Debounce`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** a fault condition must last `deb_ms` before the fault
@@ -640,13 +723,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C3. `ecu_underg`: underspeed warning
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_underg as saved](img/models/ecu_underg.png)
 
 *`ecu_underg.slx` as saved: its ports wired to the Stateflow chart `Underspeed`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart Underspeed](img/models/ecu_underg_chart.png)
 
 *Inside the chart `Underspeed`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** warns when the engine runs below 1350 rpm for 4 s, and
@@ -668,13 +759,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C4. `ecu_boostg`: the injector boost rail is too high: shut it off
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_boostg as saved](img/models/ecu_boostg.png)
 
 *`ecu_boostg.slx` as saved: its ports wired to the Stateflow chart `BoostGuard`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart BoostGuard](img/models/ecu_boostg_chart.png)
 
 *Inside the chart `BoostGuard`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** the injectors are opened from a boosted supply (about
@@ -695,13 +794,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C5. `ecu_boostm`: boost rail warnings, high and low
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_boostm as saved](img/models/ecu_boostm.png)
 
 *`ecu_boostm.slx` as saved: its ports wired to the Stateflow chart `BoostWarnings`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart BoostWarnings](img/models/ecu_boostm_chart.png)
 
 *Inside the chart `BoostWarnings`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** two warnings. High: the boost rail above 104 V for 2 s.
@@ -720,13 +827,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C6. `ecu_egrg`: EGR valve stall protection
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_egrg as saved](img/models/ecu_egrg.png)
 
 *`ecu_egrg.slx` as saved: its ports wired to the Stateflow chart `EgrStallGuard`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart EgrStallGuard](img/models/ecu_egrg_chart.png)
 
 *Inside the chart `EgrStallGuard`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** if the EGR motor draws more than 5 A for 1.5 s, it is
@@ -749,13 +864,21 @@ All the timers below count steps. One step is 1 ms, so "2000" means 2 s.
 
 #### C7. `ecu_relay`: the main relay and the after-run
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_relay as saved](img/models/ecu_relay.png)
 
 *`ecu_relay.slx` as saved: its ports wired to the Stateflow chart `MainRelay`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart MainRelay](img/models/ecu_relay_chart.png)
 
 *Inside the chart `MainRelay`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** keeps the ECU's main relay closed while the key is on.
@@ -781,13 +904,21 @@ AFTER_RUN --> OFF  when (stopped and written) or after 60 s
 
 #### C8. `ecu_spdst`: which speed state are we in?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_spdst as saved](img/models/ecu_spdst.png)
 
 *`ecu_spdst.slx` as saved: its ports wired to the Stateflow chart `SpeedStates`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart SpeedStates](img/models/ecu_spdst_chart.png)
 
 *Inside the chart `SpeedStates`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** sorts the engine speed into OFF, IDLE, OPERATING and
@@ -811,13 +942,21 @@ AFTER_RUN --> OFF  when (stopped and written) or after 60 s
 
 #### C9. `ecu_mode`: the engine's main state machine
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_mode as saved](img/models/ecu_mode.png)
 
 *`ecu_mode.slx` as saved: its ports wired to the Stateflow chart `EngineMode`.*
 
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
 ![inside the chart EngineMode](img/models/ecu_mode_chart.png)
 
 *Inside the chart `EngineMode`: its states and transitions.*
+
+</div>
 
 
 - **What it does:** the engine's life: OFF, WAIT, CRANK, RUN, SHUTDOWN. The
@@ -847,9 +986,13 @@ pattern of section 4.1.
 
 #### D1. `ecu_muclose`: what command shuts the valve?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_muclose as saved](img/models/ecu_muclose.png)
 
 *`ecu_muclose.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** works out the PWM duty that drives the metering valve
@@ -875,9 +1018,23 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### D2. `ecu_mucur`: turn a current command into PWM
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_mucur as saved](img/models/ecu_mucur.png)
 
 *`ecu_mucur.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
+![ecu_mucur as a PID diagram](img/pid/mucur.png)
+
+*The code inside the block, drawn as a PID diagram: the feedforward on top,
+then P and I. `integ_z` is the Unit Delay outside the block. Gains from
+`actuate.h` (blue).*
+
+</div>
 
 
 - **What it does:** the metering valve's inner current loop. `ecu_rail` asks
@@ -899,9 +1056,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### D3. `ecu_musup`: can we trust the valve's current reading?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_musup as saved](img/models/ecu_musup.png)
 
 *`ecu_musup.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** watches the metering valve's current measurement. If the
@@ -929,9 +1090,23 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### D4. `ecu_egrpos`: move the EGR valve to its target
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_egrpos as saved](img/models/ecu_egrpos.png)
 
 *`ecu_egrpos.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
+
+<div markdown="1" style="break-inside: avoid">
+
+![ecu_egrpos as a PID diagram](img/pid/egrpos.png)
+
+*The code inside the block, drawn as a PID diagram: P, I, and a D taken from
+the measured position through a filter. The three `1/z` are the Unit Delays
+outside the block. Gains from `actuate.h` (blue).*
+
+</div>
 
 
 - **What it does:** a PID controller for the EGR valve position. It drives
@@ -961,9 +1136,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### E1. `ecu_sensors`: volts into engine values
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_sensors as saved](img/models/ecu_sensors.png)
 
 *`ecu_sensors.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** turns five sensor voltages into engine values, checks
@@ -1002,9 +1181,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### E2. `ecu_sensaux`: the charge-air temperature (pin 79)
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_sensaux as saved](img/models/ecu_sensaux.png)
 
 *`ecu_sensaux.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** the same as the coolant channel of E1, for the
@@ -1021,9 +1204,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### F1. `ecu_crankrd`: speed and angle from the decoder
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_crankrd as saved](img/models/ecu_crankrd.png)
 
 *`ecu_crankrd.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** reads the crank decoder's memory (F2) and gives the
@@ -1044,9 +1231,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### F2. `ecu_crank`: the 60-2 crank decoder
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_crank as saved](img/models/ecu_crank.png)
 
 *`ecu_crank.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** the crank wheel has 60 tooth positions with 2 teeth
@@ -1083,9 +1274,14 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### G1. `ecu_diag`: the 18 fault conditions
 
+<div markdown="1" style="break-inside: avoid">
+
 <img src="img/models/ecu_diag.png" alt="ecu_diag as saved" width="320">
 
 *`ecu_diag.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
+
 
 
 - **What it does:** checks 18 raw fault conditions every millisecond. Each
@@ -1127,9 +1323,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### G2. `ecu_lamps`: which faults stop the engine?
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_lamps as saved](img/models/ecu_lamps.png)
 
 *`ecu_lamps.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** looks at the list of active faults and sets the DM1
@@ -1145,9 +1345,13 @@ duty = c × 6.75 / vb, kept between 0 and 1
 
 #### G3. `ecu_j1939`: the numbers sent to the DSE controller
 
+<div markdown="1" style="break-inside: avoid">
+
 ![ecu_j1939 as saved](img/models/ecu_j1939.png)
 
 *`ecu_j1939.slx` as saved: its ports wired to one MATLAB Function block. The logic is the code inside the block.*
+
+</div>
 
 
 - **What it does:** packs values into the 8-byte CAN messages the DSE reads.
