@@ -423,6 +423,116 @@ cylinder fires.
 
 ### Week 2: control, actuators, communication, proof
 
+#### Before Day 8: PID in plain words
+
+**Goal:** explain where the ECU uses PID, what each part does, and why
+the loops are built the way they are. Read this at the start of Day 8,
+about 45 minutes; Days 9 and 11 come back to it.
+
+- **Why it matters:** four of the ECU's jobs are control loops: the
+  speed, the rail pressure, the metering valve's current and the EGR
+  valve's position. They are the core of the control slide, and the
+  most likely questions.
+- **What a PID controller is:** it compares what you want (the
+  **setpoint**) with what you have (the **measurement**). The difference
+  is the **error**. Its output is the sum of up to three parts:
+
+| Part | Reacts to | On our engine | Too much of it |
+|---|---|---|---|
+| **P**, proportional | the error **now** | speed 10 rpm low → 5 mg more fuel at once (0.5 mg/rpm) | over-reacts: the speed swings |
+| **I**, integral | the error **added up over time** | keeps adding fuel, 2 mg per second for every rpm low, until the speed is back at 1500 | overshoot, then a slow swing |
+| **D**, derivative | how fast the measurement **is changing** | brakes a moving part before it overshoots (EGR valve only) | chatter on sensor noise |
+
+- **Why the I part is needed:** at 20 kW the engine needs about 34 mg per
+  injection, against about 4 mg at no load. P alone would need 60 rpm of
+  error to give 30 mg more fuel. The I part keeps adding fuel until the
+  error is zero, so the speed comes back to exactly 1500 rpm.
+
+**The four loops.** All four run every 1 ms. Each is a Simulink model
+whose generated C is what the chip runs.
+
+| Loop | Measures | Adjusts | Type and gains (today) | Model / C |
+|---|---|---|---|---|
+| Speed governor | engine speed (crank sensor) | fuel per injection, mg | PI: P 0.5 mg/rpm, I 2.0 mg/(rpm·s) | `ecu_gov` / `govern.c` |
+| Rail pressure | rail pressure (pin 35) | the metering valve's current command | PI: P 0.002 /bar, I 0.01 /(bar·s) | `ecu_rail` / `rail.c` |
+| Valve current | coil current (50 mΩ shunt) | PWM duty on pin 88 | PI + feedforward: P 0.1, I 10 /s | `ecu_mucur` / `actuate.c` |
+| EGR position | valve position (pin 37) | H-bridge duty, pins 59/81 | PID: P 0.02 /%, I 0.1 /(%·s), D 0.0005 s/% | `ecu_egrpos` / `actuate.c` |
+
+**How the first three connect.** They form a chain, and the chain is the
+heart of the engine control:
+
+```
+speed error
+  ─► GOVERNOR (PI) ─► fuel, mg ─┬─► injection time (uses the measured rail pressure)
+                                └─► rail setpoint table
+                                    ─► RAIL (PI) ─► current command
+                                    ─► CURRENT (PI + feedforward) ─► PWM, pin 88
+```
+
+- **A cascade:** the rail loop sets the current loop's target. The inner
+  loop must be several times faster than the outer one. Ours is about
+  7 times faster: the current settles in about 0.2 s, the rail in about
+  1.3 s.
+- **Feedforward:** the current loop first works out the duty from the
+  battery voltage and the coil's resistance. Its PI only corrects what
+  that estimate gets wrong, such as a coil anywhere from 1.85 Ω cold to
+  6.9 Ω hot.
+- **The rail loop is not inside the speed loop:** the injection time uses
+  the measured rail pressure, so the two loops can be tuned one at a
+  time.
+
+**What matters as much as the gains:**
+- **Limits:** fuel stays between 0 and 45 mg, and every duty between 0
+  and 1. A real actuator has limits, and the code says so.
+- **Anti-windup:** while the output is at a limit, the I part stops
+  growing: it is clamped in the governor and rail loops, and frozen in
+  the current and EGR loops. Otherwise it stores up error the actuator
+  cannot act on, and overshoots when the limit releases.
+- **A bumpless start:** when the engine enters RUN, the governor's I part
+  starts at the cranking fuel (30 mg), and its target ramps up at
+  500 rpm/s. Day 8 covers this.
+- **The sign:** the metering valve is normally open, so more current
+  means less fuel. The rail error is therefore rail − setpoint. A loop
+  with the wrong sign does not swing; it runs straight to a limit. On
+  the bench, check the sign first.
+- **D on the EGR only:** the valve is a motor working against a spring,
+  which can overshoot and bounce, so D brakes it. The D is taken on the
+  measured position, so a jump in the target does not kick the motor,
+  and it is filtered (about 10 ms), so sensor noise does not make the
+  motor chatter. The other loops do not need a D.
+
+**Where PID is not used:**
+
+| Not PID | Controlled instead by |
+|---|---|
+| The injector current | an 18 A peak, then held between 9 and 11 A by switching on and off between the two limits; hand-written C, because it works in microseconds |
+| The 100 V boost rail and the 5 V / 3.3 V supplies | their own controller chips, in hardware |
+| Relays, the stop input and the overspeed trip | on/off logic, not loops |
+
+- **The parallel:** each loop's measurement arrives through a circuit,
+  and the scaling is the number the two share: the crank wheel for the
+  speed, the 10k/16k divider for the rail pressure, 1 A per volt for the
+  valve current, and the 100k/160k input for the EGR position.
+- **Read:** `docs/pid-tuning.md` §1, §2 and §5. Its worked governor
+  example (§4) is part of Day 8.
+- **Do:**
+    - in MATLAB, open `ecu_gov`, `ecu_rail`, `ecu_mucur` and `ecu_egrpos`;
+    - in each, find the P path and the I path (the integrator and its
+      limit), and in `ecu_egrpos` the D path and its filter;
+    - find the gains in the C headers (`govern.h`, `rail.h`,
+      `actuate.h`). `model/ecu_params.m` reads every gain from there, so
+      a gain is changed in the header, never in the model.
+- **Points to note:**
+    - the gains are placeholders, tuned on the engine model. On a 20 kW
+      step the model dips 3.7 %, while the old Bosch ECU's recording dips
+      9.8 %, so the real engine will need its own gains;
+    - on the engine, tune from the inside out: the valve current first,
+      then the rail, then the governor, and the EGR when it has a target.
+- **Check yourself:**
+    1. Name the four loops: what each measures and what it changes.
+    2. Why does only the EGR loop have a D?
+    3. What happens if the rail loop's sign is wrong?
+
 #### Day 8 (Sat 2 Jan): The speed governor
 
 **Goal:** explain how the ECU holds 1500 rpm when the load changes.
@@ -445,8 +555,9 @@ cylinder fires.
     - its output goes through `ecu_injdur` to the injector circuit;
     - so the governor's quality depends on both circuits.
 - **Read:**
+    - *PID in plain words*, just above, first;
     - `docs/governor-model-guide.md` (every block, the arithmetic by hand);
-    - `docs/pid-tuning.md`.
+    - `docs/pid-tuning.md` §4, the governor worked example.
 - **Do:**
     - in MATLAB, `explain_gov` (32 checks, the model drawn);
     - `tune_gov` (five runs);
@@ -470,7 +581,9 @@ metering valve's current.
 - **How it works:** three loops in a chain:
     1. a rail-pressure setpoint from a table (`ecu_railset`);
     2. a rail PI that gives a current (`ecu_rail`);
-    3. a current loop that gives a PWM duty (`ecu_mucur`).
+    3. a current loop that gives a PWM duty (`ecu_mucur`): a PI on top
+       of a feedforward. Loops 2 and 3 are the cascade in *PID in plain
+       words*.
 - **The valve:**
     - it is normally open: **more current, less fuel**;
     - its coil is 2.5–5 Ω (measured), driven at 1 kHz;
@@ -551,8 +664,9 @@ becomes a stop.
   and it follows KOEL's sheet row by row.
 - **How it works:**
     - **EGR:** an H-bridge drives a DC motor (pins 59/81) to a target
-      position read from a potentiometer (pin 37); it coasts after a
-      stall;
+      position read from a potentiometer (pin 37), through the ECU's only
+      full PID, the one with a D (*PID in plain words*); it coasts after
+      a stall;
     - **relays:** the main relay (pin 50) and the buzzer (pin 69) are
       low-side drivers;
     - **faults:** 18 conditions, each debounced, become J1939 fault codes;
@@ -698,8 +812,9 @@ is still to be done.
 10. The watchdog cuts every gate if the chip hangs.
 11. The crank's 60-2 wheel gives 6° per tooth; the cam tells the firing
     revolution, and the decoder learns the cam wheel.
-12. The governor is a PI at 1 ms with droop, a start ramp and an integral
-    clamp.
+12. Four PID loops run every 1 ms: the governor (a PI, with droop, a start
+    ramp and an integral clamp), the rail pressure (PI), the valve current
+    (PI + feedforward) and the EGR position (the only one with a D).
 13. Rail pressure is held through the metering valve's current, at 1 kHz:
     more current, less fuel.
 14. Injectors open from a ~100 V boost rail and hold on the battery.
@@ -727,7 +842,7 @@ is still to be done.
 | 4 | Power and safety | the power chain, the watchdog, the hardware stop | 2, 5 |
 | 5 | Inputs | sensors and switches; coolant traced from circuit to model | 4, 5 |
 | 6 | Speed and timing | crank 60-2, cam, the decoder | 6 |
-| 7 | Control | governor, rail loop, injection | 8, 9, 10 |
+| 7 | Control | the four PID loops in one table; the governor, the rail cascade, injection | 8, 9, 10 |
 | 8 | Actuators | injectors and boost, metering valve, EGR, relays | 9, 10, 11 |
 | 9 | Protection | 18 diagnoses, red + Protect, the DSE stops | 11 |
 | 10 | Communication | J1939 to the DSE, UDS to the tester | 12 |
@@ -748,6 +863,7 @@ the whole method in one picture.
 | Why model-based design? | The control is designed, simulated and tuned in Simulink, and the code comes from the same models. b2b proves the generated C equals the hand-written reference. |
 | How do you know the generated code is right? | Bit-exact back-to-back tests against hand-written C for all 27 models, regeneration compared on every check, and the 19 engine scenarios run on both builds. |
 | What if the firmware crashes? | The watchdog cuts every gate, the stop switch cuts them in hardware, and all-low outputs are safe. |
+| Where do you use PID? | In four loops, all every 1 ms: speed → fuel (PI), rail pressure → valve current (PI), valve current → PWM (PI + feedforward), and EGR position → H-bridge (PID). Only the EGR has a D, because a motor against a spring can overshoot. The injector current is on/off switching between two limits, not PID. |
 | How is injection timed so precisely? | From the crank-tooth interrupt and hardware timers, in hand-written C, to the microsecond. The models give the angle and the length. |
 | What happens if a sensor fails? | It is detected by its voltage range. Coolant, oil and rail stop the set (red + Protect) after 2 s, 2 s and 0.5 s; others warn. |
 | How does the DSE know to stop? | The ECU sets red + Protect in DM1 on J1939; the DSE4522 stops the set on Protect. |
@@ -766,6 +882,7 @@ the whole method in one picture.
 | The Simulink models, lesson by lesson | `docs/simulink-learning.md`, `model/README.md` |
 | One input through every part | `docs/simulink-input-guide.md`, `trace_input` |
 | The governor in full | `docs/governor-model-guide.md`, `explain_gov` |
+| The PID loops and how to tune them | `docs/pid-tuning.md`, `tune_gov` |
 | Every equation | `docs/equations.md` |
 | The chip, pin by pin | `docs/mcu-design-guide.md` |
 | The chip as a Simulink model | `docs/mcu-model-guide.md` |
