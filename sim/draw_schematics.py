@@ -51,30 +51,54 @@ def battery_sense(d):
 
 
 def discrete_input(d):
-    """ECU pins 20/24/71 -- active-high switched battery."""
-    d += elm.Dot(open=True).label("SWITCHED\nBATTERY\n6-40 V", "left")
-    d += elm.Line().right().length(0.6)
-    d += elm.Resistor().right().label("R5\n47k")
-    d += (node := elm.Dot())
-    d += elm.Line().right().length(3.5)
-    d += elm.Dot(open=True).label("MCU GPIO", "right")
+    """The NPN buffer of discrete_input.cir (redesigned 22 Sep 2026), on
+    eight ECU pins. 20, 24, 71 and 21 switch to battery (active high);
+    43, 23, 14 and 25 close to ground and have the dashed 10k pull-up to
+    5V_MAIN (the netlist's Rpu5). Pin 21, water in fuel, has 3.3k / 1.5k
+    in place of R1 / R2 (decisions log 26). The board is eight copies of
+    this channel (hw/gen_sheet_discrete_io.py, buffered_input).
 
-    # Three shunt legs, spread rightwards so none sits under R5
-    d += elm.Resistor().down().at(node.center).label("R6\n68k", loc="bottom")
+    It replaced 47k / 68k / 220n into a 3.0 V zener: that needs a clamp
+    conducting all the time inside the pad's ratings, and no part does."""
+    d += elm.Dot(open=True).label("ECU pin", "left")
+    d += elm.Line().right().length(1.2)
+    d += (a := elm.Dot())
+    d += elm.Resistor().up().at(a.center).linestyle("--").label("Rpu5\n10k")
+    d += elm.Vdd().label("5V_MAIN")
+    d += elm.Resistor().right().at(a.center).label("R1\n10k")
+    d += (b := elm.Dot())
+    d += elm.Resistor().down().at(b.center).label("R2\n4.7k", loc="bottom")
     d += elm.Ground()
+    d += elm.Line().right().at(b.center).length(1.9)
+    d += (b2 := elm.Dot())
+    d += elm.Capacitor().down().at(b2.center).label("C1\n4.7u", loc="bottom")
+    d += elm.Ground()
+    d += elm.Line().right().at(b2.center).length(1.9)
+    d += (b3 := elm.Dot())
+    # BAV199-Q lower half: anode to ground, so it holds the base above
+    # about -1 V on reverse battery, inside the transistor's VEBO of 6 V
+    d += elm.Diode().down().at(b3.center).reverse().label("Dneg\nBAV199", loc="bottom")
+    d += elm.Ground()
+    d += elm.Line().right().at(b3.center).length(1.7)
+    d += (q := elm.BjtNpn(circle=True).anchor("base"))
+    d += elm.Label().at((q.center[0] + 0.95, q.center[1] - 0.55)).label("Q\nPMBT3904", halign="left")
+    d += elm.Line().down().at(q.emitter).length(0.4)
+    d += elm.Ground()
+    d += elm.Line().up().at(q.collector).length(0.6)
+    d += (c := elm.Dot())
+    d += elm.Resistor().up().at(c.center).label("Rpu\n10k")
+    d += elm.Vdd().label("3V3_MCU")
+    d += elm.Line().right().at(c.center).length(1.4)
+    d += elm.Dot(open=True).label("MCU pad", "right")
 
-    d.push()
-    d += elm.Line().right().at(node.center).length(1.3)
-    d += elm.Dot()
-    d += elm.Capacitor().down().label("C1\n220n", loc="bottom")
-    d += elm.Ground()
-    d.pop()
-
-    d += elm.Line().right().at(node.center).length(2.6)
-    d += elm.Dot()
-    d += elm.Zener().down().label("D1\n3.0 V", loc="bottom")
-    d += elm.Ground()
-    return "Discrete switch input -- pins 20 / 24 / 71"
+    d += elm.Label().at((-1.0, -4.9)).label(
+        "12 V inputs, pins 20 / 24 / 71 / 21: input high -> Q on -> pad LOW\n"
+        "contacts to ground, pins 43 / 23 / 14 / 25 (dashed 10k): contact closed\n"
+        "    -> input low -> Q off -> pad HIGH. The pad sees only 3.3 V or ~0.03 V.\n"
+        "Pin 21, water in fuel: R1 3.3k, R2 1.5k -- the sensor's 1-4.7k load.\n"
+        "(R1 || R2) x C1: 15 ms debounce, 4.8 ms on pin 21; 1.1 mA through R1 at 12 V.",
+        halign="left", valign="top")
+    return "Switch input buffer -- pins 20 / 24 / 71 / 21 and 43 / 23 / 14 / 25"
 
 
 def main_relay(d):
@@ -122,163 +146,138 @@ def main_relay(d):
 
 
 def sensor_ratiometric(d):
-    """ECU pins 41/35/80/37 -- 0.5-4.5 V ratiometric sensor."""
-    d += elm.Dot(open=True).label("SENSOR\n0.5-4.5 V", "left")
+    """Rail pressure, ECU pin 35 (its own return, pin 08) -- a 0.5-4.5 V
+    ratiometric sensor. R1/R2/C1, the clamp and Rpc are
+    sensor_ratiometric.cir's: D1/D2 are the two halves of a BAV199-Q, to
+    3V3_MCU and from ground (they replaced a 3.3 V zener, LOWV-CLAMP), and
+    Rpc 1k sits between the clamp and the pad so a harness fault goes
+    through the clamp, not the pad's own ESD diode. On the board this tail
+    ends every analog channel (hw/gen_sheet_sensors_analog.py, adc_tail);
+    pins 41 and 80 reach it through an INA592, pins 33, 79 and 37 through
+    100k/160k."""
+    d += elm.Dot(open=True).label("SENSOR\n0.5-4.5 V\npin 35", "left")
     d += elm.Line().right().length(0.6)
     d += elm.Resistor().right().label("R1\n10k")
     d += (node := elm.Dot())
-    d += elm.Line().right().length(3.5)
-    d += elm.Dot(open=True).label("MCU ADC", "right")
-
     d += elm.Resistor().down().at(node.center).label("R2\n16k", loc="bottom")
     d += elm.Ground()
-
-    d.push()
-    d += elm.Line().right().at(node.center).length(1.3)
-    d += elm.Dot()
-    d += elm.Capacitor().down().label("C1\n22n", loc="bottom")
+    d += elm.Line().right().at(node.center).length(1.9)
+    d += (n2 := elm.Dot())
+    d += elm.Capacitor().down().at(n2.center).label("C1\n22n", loc="bottom")
     d += elm.Ground()
-    d.pop()
-
-    d += elm.Line().right().at(node.center).length(2.6)
-    d += elm.Dot()
-    d += elm.Zener().down().label("D1\n3.3 V", loc="bottom")
+    d += elm.Line().right().at(n2.center).length(1.9)
+    d += (n3 := elm.Dot())
+    d += elm.Diode().up().at(n3.center).label("D1", loc="bottom")
+    d += elm.Vdd().label("3V3_MCU")
+    d += elm.Diode().down().at(n3.center).reverse().label("D2", loc="bottom")
     d += elm.Ground()
-    return "Ratiometric sensor front-end -- pins 41 / 35 / 80 / 37"
+    d += elm.Line().right().at(n3.center).length(0.6)
+    d += elm.Resistor().right().label("Rpc\n1k")
+    d += elm.Dot(open=True).label("MCU ADC", "right")
+    d += elm.Label().at((-1.6, -4.6)).label(
+        "D1 / D2: one BAV199-Q, fault-only -- 4.5 V full scale is 2.77 V here.\n"
+        "The board ends every analog channel with this C1 / clamp / Rpc tail:\n"
+        "pins 41 and 80 reach it through an INA592, 33 / 79 / 37 through 100k / 160k.",
+        halign="left", valign="top")
+    return "Ratiometric sensor front-end -- pin 35, rail pressure"
+
+
+def battery_input(d):
+    """The input both pulse blocks share: the electronics feed after the
+    EMI filter. On the board it runs pin 04 -> F101 5 A -> EMI filter ->
+    this TVS -> the reverse-battery FET (hw/gen_sheet_power_input.py). The
+    netlists fold the fuse and the filter into the pulse's source
+    resistance, so neither is drawn here; F101 used to be drawn dashed
+    between the filter and the TVS, where the board does not have it."""
+    d += elm.Dot(open=True).label("pin 04 -> F101 5 A\n-> EMI filter ->", "left")
+    d += elm.Line().right().length(1.0)
+    d += (tvs := elm.Dot())
+    d += elm.DiodeShockley().down()
+    d += elm.Ground()
+    # loc= on this rotated element lands on top of C1's label: explicit
+    # coordinate to the LEFT of the diode, C1 pushed out to 2.3 pitch.
+    d += elm.Label().at((tvs.center[0] - 2.5, tvs.center[1] - 1.5)).label(
+        "D1  TVS\nSMCJ43CA")
+    d += elm.Line().right().at(tvs.center).length(2.3)
+    d += (c1node := elm.Dot())
+    d += elm.Capacitor().down().label("C1\n10u")
+    d += elm.Ground()
+    return c1node
 
 
 def transient_clamp(d):
-    """Battery input protection -- ISO 7637-2 pulse 2a. Sits between the EMI
-    filter and the reverse-battery FET, per spec sec.4's stage order for
-    pin 21: EMI filter -> fuse -> TVS -> reverse-battery FET. FB1 does not
-    belong on this drawing -- it is emi_filter's own ferrite, one stage
-    upstream; drawing a second FB1 here was the bug (see F2 in the
-    2026-09-18 power-chain review)."""
-    d += elm.Dot(open=True).label("from EMI\nfilter", "left")
-    d += elm.Line().right().length(0.5)
-    d += elm.Fuse().right().linestyle("--").label("F1\n5 A")
-    d += (node := elm.Dot())
-    d += elm.Line().right().length(1.6)
+    """Battery input protection -- ISO 7637-2 pulse 2a, on the electronics
+    feed (pin 04) between the EMI filter and the reverse-battery FET. D1 is
+    an SMCJ43CA since 20 Sep 2026 (it was an SMBJ33CA: see load_dump).
+    FB1 does not belong on this drawing -- it is emi_filter's own ferrite,
+    one stage upstream; drawing a second FB1 here was the bug (see F2 in
+    the 2026-09-18 power-chain review)."""
+    c1node = battery_input(d)
+    d += elm.Line().right().at(c1node.center).length(1.6)
     d += elm.Dot(open=True).label("to reverse-\nbattery FET", "right")
-
-    d += elm.Line().down().at(node.center).length(0.4)
-    d += (tvs := elm.Dot())
-    d += (d1 := elm.DiodeShockley().down())
-    d += elm.Ground()
-    # Same trap load_dump's picture already worked around: loc= on this
-    # rotated element lands on top of C1's label. Explicit coordinate to
-    # the LEFT of the diode, and the C1 branch pushed out to 2.3 pitch
-    # instead of 1.5, clears it.
-    d += elm.Label().at((tvs.center[0] - 2.7, tvs.center[1] - 1.5)).label(
-        "D1  TVS\nSMBJ33CA")
-
-    d += elm.Line().right().at(tvs.center).length(2.3)
-    d += elm.Dot()
-    d += elm.Capacitor().down().label("C1\n10u")
-    d += elm.Ground()
-
-    d += elm.Label().at((3.0, -5.0)).label(
-        "F1 dashed: on the board per spec sec.4, but this netlist folds\n"
-        "all series impedance into Rsrc -- F1 is not modelled, and its\n"
-        "survival under pulse 2a's repeated ~38 A stress is untested")
-    return "Transient clamp -- battery input, ISO 7637-2"
+    d += elm.Label().at((-1.6, -4.6)).label(
+        "pulse 2a: +112 V through 2R for 50 us -- clamped at 73.3 V, 1.37x inside the\n"
+        "LM5164's 100 V, so every part on VBAT_PROT is rated 80 V or more.\n"
+        "F101 is not a netlist element; its I2t, from the series current, is 2.5 %\n"
+        "of its 2.30 A2s melting I2t.",
+        halign="left", valign="top")
+    return "Transient clamp -- battery input, ISO 7637-2 pulse 2a"
 
 
 def load_dump(d):
     """Battery input protection -- ISO 7637-2 pulse 5b, same physical stage
     as transient_clamp, a much longer and more energetic pulse. FB1 is
-    deliberately not drawn here -- see transient_clamp's docstring."""
-    d += elm.Dot(open=True).label("from EMI\nfilter", "left")
-    d += elm.Line().right().length(0.5)
-    d += elm.Fuse().right().linestyle("--").label("F1\n5 A")
-    d += (node := elm.Dot())
-    d += elm.Line().right().length(1.6)
+    deliberately not drawn here -- see transient_clamp's docstring.
+    This block is why D1 changed: the SMBJ33CA's 33 V standoff sat below
+    the 40 V dump, so it conducted and absorbed ~38 J; the SMCJ43CA stays
+    off."""
+    c1node = battery_input(d)
+    d += elm.Line().right().at(c1node.center).length(1.6)
     d += elm.Dot(open=True).label("to reverse-\nbattery FET", "right")
-
-    d += elm.Line().down().at(node.center).length(0.4)
-    d += (tvs := elm.Dot())
-    d += (d1 := elm.DiodeShockley().down())
-    d += elm.Ground()
-    # loc= on this rotated element landed on top of C1's label (same trap
-    # transient_clamp's picture has -- not fixed there, fixed here instead
-    # of copying the collision forward). Explicit coordinate to the LEFT of
-    # the diode, and the C1 branch pushed out to 2.3 pitch instead of 1.5,
-    # clears it.
-    d += elm.Label().at((tvs.center[0] - 2.7, tvs.center[1] - 1.5)).label(
-        "D1  TVS\nSMBJ33CA")
-
-    d += elm.Line().right().at(tvs.center).length(2.3)
-    d += elm.Dot()
-    d += elm.Capacitor().down().label("C1\n10u")
-    d += elm.Ground()
-
-    # Severity + result, placed by explicit coordinate well clear of every
-    # other element -- this is a lot of text to land safely.
-    d += elm.Label().at((3.3, -5.0)).label(
-        "pulse 5b: Us*=40 V, 0.5R, 400 ms\n"
-        "D1 absorbs ~46 J at ~116 W -- FAILS an SMBJ-class part's rating\n"
-        "F1 dashed (drawn, not in this netlist) does not rescue it either:\n"
-        "fault current is 3.04 A, 0.6x F1's rating, and won't clear in 400 ms")
+    d += elm.Label().at((-1.6, -4.6)).label(
+        "pulse 5b: Us* = 40 V through 0.5R for 400 ms -- the node holds 39.6 V and\n"
+        "D1 stays off: its 43 V standoff clears the dump, so it absorbs 0 J.\n"
+        "The SMBJ33CA it replaced (33 V standoff) conducted here: ~38 J, ~76x its rating.",
+        halign="left", valign="top")
     return "Load dump -- battery input, ISO 7637-2 pulse 5b"
 
 
 def negative_pulses(d):
     """Battery input protection -- ISO 7637-2 pulses 1 and 3a, the NEGATIVE
-    excursions. Same physical stage as transient_clamp/load_dump (F1/TVS/C1
-    reused unchanged), but this drawing adds what those two don't need: the
-    downstream reverse-battery FET's uncertain state during a fast negative
-    spike, drawn as two explicit branches rather than one FET symbol, because
-    that is what negative_pulses.cir actually models -- two resistor bookends
-    (Ron if the FET is still conducting, Roff if it has already opened), not
-    a switch with a turn-off delay nobody has sourced. Drawing a single FET
-    symbol here, the way reverse_battery.cir does, would imply this file
-    knows which state it's in. It does not, and says so.
+    excursions. Same physical stage as transient_clamp/load_dump (TVS/C1
+    reused unchanged), plus the negative clamp on the buck's VIN that this
+    block led to (20-22 Sep 2026): D103, a Schottky from ground, and Q2, an
+    N-FET low-side ideal diode switched by a TLV3201-Q1 comparator through a
+    UCC27517A-Q1 driver (netlist: Dneg_cl1, Scl1 with ACLAMP and its 100 ns
+    delay). The reverse-battery FET is drawn as its 8 mR still-on bookend:
+    no turn-off time is sourced, so that is the honest case. The netlist
+    also runs the FET-already-open bookend, as a comparison only; it is
+    not drawn.
 
     loc= on the rotated diode lands unpredictably -- same trap transient_clamp
     and load_dump already work around, worked around the same way here."""
-    d += elm.Dot(open=True).label("from EMI\nfilter", "left")
-    d += elm.Line().right().length(0.5)
-    d += elm.Fuse().right().linestyle("--").label("F1\n5 A")
-    d += (node := elm.Dot())
-
-    d += elm.Line().down().at(node.center).length(0.4)
-    d += (tvs := elm.Dot())
-    d += elm.DiodeShockley().down()
+    c1node = battery_input(d)
+    d += elm.Line().right().at(c1node.center).length(0.8)
+    d += elm.Resistor().right().label("Rfet_on 8m\n(reverse FET,\nstill on)")
+    d += (vin := elm.Dot())
+    d += elm.Schottky().down().at(vin.center).reverse().label("D103", loc="bottom")
     d += elm.Ground()
-    d += elm.Label().at((tvs.center[0] - 2.7, tvs.center[1] - 1.5)).label(
-        "D1  TVS\nSMBJ33CA\n(same TVSBI subckt,\ncopied from\ntransient_clamp.cir)")
+    d += elm.Line().right().at(vin.center).length(2.4)
+    d += (qn := elm.Dot())
+    d += (q := elm.NFet(bulk=False).right().anchor("drain").at(qn.center))
+    d += elm.Ground().at(q.source)
+    d += elm.Line().right().at(q.gate).length(0.5)
+    d += elm.Label().at((q.gate[0] + 0.6, q.gate[1] + 0.25)).label(
+        "Q2: TLV3201-Q1 +\nUCC27517A-Q1,\non below -100 mV", halign="left", valign="top")
+    d += elm.Line().right().at(qn.center).length(3.2)
+    d += elm.Dot(open=True).label("buck VIN\n(LM5164)", "right")
 
-    d += elm.Line().right().at(tvs.center).length(2.3)
-    d += (c1node := elm.Dot())
-    d += elm.Capacitor().down().label("C1\n10u")
-    d += elm.Ground()
-
-    # Two bookend branches off c1node -- not a single FET, see the
-    # docstring. Routed well clear of C1's own branch (past it, not
-    # through it -- an earlier version put the split BEFORE c1node and
-    # the Rfet_off branch's label landed on top of C1's) and vertically
-    # apart so neither label collides with the other, explicit
-    # coordinates throughout per this file's own trap list (loc= on
-    # rotated elements, direction inheritance).
-    d += elm.Line().right().at(c1node.center).length(1.0)
-    d += (split := elm.Dot())
-
-    d += elm.Line().up().at(split.center).length(1.0)
-    d += elm.Resistor().right().label("Rfet_on\n8 mR", loc="top")
-    d += elm.Line().right().length(0.6)
-    d += elm.Dot(open=True).label("buck VIN,\nIF FET STAYS ON", "right")
-
-    d += elm.Line().down().at(split.center).length(1.0)
-    d += elm.Resistor().right().label("Rfet_off\n~1G (idealized)", loc="bottom")
-    d += elm.Line().right().length(0.6)
-    d += elm.Dot(open=True).label("buck VIN,\nIF FET ALREADY OPEN", "right")
-
-    d += elm.Label().at((1.0, -5.0)).label(
+    d += elm.Label().at((-1.6, -4.6)).label(
         "pulse 1: -150 V / 10R / 2 ms -- pulse 3a: -220 V / 50R / 0.1 ms x5\n"
-        "FET-on branch: buck sees -40.7 V (pulse 1) / -27.8 V (pulse 3a) --\n"
-        "90-135x past the LM5164's OWN -0.3 V negative abs max (sourced).\n"
-        "FET-off branch is reverse_battery.cir's own optimistic, no-delay\n"
-        "model reproduced, not a verified result -- no turn-off time is sourced.")
+        "buck VIN with the clamp: -0.18 V and -0.12 V, inside the LM5164's -0.3 V;\n"
+        "D103 alone reaches -0.53 V, and the TVS alone let it fall to -40.7 V.\n"
+        "The TVS now carries nothing; the clamp recovers after each pulse.",
+        halign="left", valign="top")
     return "Negative transients -- battery input, ISO 7637-2 pulses 1 / 3a"
 
 
@@ -329,18 +328,19 @@ def injector_turnoff(d):
     d += elm.Ground()
 
     # D_fw -- ground back into "hi", the loop's return path. Not the new
-    # part this block adds: it is the same external recirculation diode
-    # Infineon's TLE8242-2 datasheet already requires for hold-phase
-    # constant-current chopping (research memo 10, section 1.2). Dropped
-    # straight down from "hi" so it never crosses the main chain.
+    # part this block adds: it is the freewheel that makes hold-phase
+    # chopping possible. On the board (hw/gen_sheet_injector.py, Tag
+    # INJ-RECIRC) it is a discrete 150 V 20 A ultrafast diode, anode to
+    # ground, cathode to the bank node; hold is chopped on the high side.
+    # Dropped straight down from "hi" so it never crosses the main chain.
     d += elm.Line().down().at(hi.center).length(1.7)
     d += elm.Diode().down().reverse()
     d += elm.Ground()
     # loc= on a rotated element lands unpredictably (the trap every other
     # diode/switch label in this file works around) -- explicit coordinate,
     # clear of both the diode and the ground symbol below it.
-    d += elm.Label().at((hi.center[0] + 0.85, hi.center[1] - 1.0)).label(
-        "D_fw\nreturn path\n(TLE8242-2's own\nhold-phase diode)")
+    d += elm.Label().at((hi.center[0] + 0.45, hi.center[1] - 3.2)).label(
+        "D_fw\nfreewheel for\nhold chopping", halign="left")
 
     # D_recirc -- "lo" back into the boost cap. THIS is the new part this
     # block exists to add. Routed above the main chain, clear of the
@@ -356,20 +356,24 @@ def injector_turnoff(d):
     # Well clear of D_fw's own diode and ground symbol below "hi" -- the
     # first attempt put this text straight through them.
     d += elm.Label().at((hi.center[0] + 3.0, lo.center[1] - 6.2)).label(
-        "18 A -> ~0 A in ~33 us, rail bump ~+6.4 V/event (measured)\n"
-        "memo 10 predicted ~36 us / ~+6.9 V ideal -- real diode and\n"
-        "switch losses shave both, and the bump undershoots the\n"
-        "7.3 V on-phase droop it is paired with -- net loss, not gain")
+        "18 A -> ~0 A in 33 us, 25x faster than freewheeling to the battery\n"
+        "rail bump +7.3 V per event against the 8.3 V the peak phase draws:\n"
+        "a net loss, so peak turn-offs cannot push the rail up. A hold-current\n"
+        "cut-off into the same cap reaches 102.3 V; the boost cutoff trips from 105 V.")
     return "Injector turn-off -- recirculation into the boost cap"
 
 
 def relay_driver(d):
     """ECU pin 69, the buzzer relay -- low-side FET with flyback diode.
-    Pin 50 (the main relay) has a TVS instead: see main_relay."""
-    d += elm.Dot(open=True).label("BATT +  13.5 V", "top")
-    d += elm.Line().right().length(0.6)
+    Pin 50 (the main relay) has a TVS instead: see main_relay. The coil's
+    other end is on the main-relay line (Bosch terminal diagram); on the
+    board (hw/gen_sheet_discrete_io.py) the flyback diode, "100V 1A fast",
+    returns to VBAT_PROT and the gate is driven from the MCU through a
+    5 V AHCT buffer. Pin 69 is the drain, not the gate."""
     d += (top := elm.Dot())
-    d += (coil := elm.Inductor().down())
+    d += elm.Line().up().at(top.center).length(0.8)
+    d += elm.Dot(open=True).label("13.5 V, main-relay line", "top")
+    d += (coil := elm.Inductor().down().at(top.center))
     d += (drain := elm.Dot())
     # Placed by coordinate: loc= on a rotated element lands unpredictably
     d += elm.Label().at((coil.center[0] + 1.05, coil.center[1])).label(
@@ -379,13 +383,16 @@ def relay_driver(d):
     # the LEFT because the NFet symbol puts its gate on the right, and a gate
     # lead routed leftwards would cross back over the coil.
     d += elm.Line().left().at(top.center).length(1.8)
-    d += elm.Diode().down().reverse().label("D1\nflyback", loc="left")
+    d += elm.Diode().down().reverse().label("D1 flyback\n(to VBAT_PROT\non the board)", loc="left")
     d += elm.Line().right().tox(drain.center)
+
+    d += elm.Line().right().at(drain.center).length(2.6)
+    d += elm.Dot(open=True).label("pin 69", "right")
 
     # Low-side switch below the coil, gate out to the right
     d += (q := elm.NFet(bulk=False).at(drain.center).anchor("drain"))
     d += elm.Ground().at(q.source)
-    d += elm.Line().right().at(q.gate).length(0.7).label("MCU, pin 69\n(pin 50: see main_relay)", loc="right")
+    d += elm.Line().right().at(q.gate).length(0.7).label("MCU via a 5 V\nAHCT buffer", loc="right")
     return "Relay driver -- pin 69 (buzzer relay)"
 
 
@@ -394,18 +401,16 @@ def egr_hbridge(d):
     actuator, position feedback on pin 37.
 
     The driver is drawn as one Ic block, the same convention supervisor()
-    uses for its supervisor IC: the block models the function, not a part
-    (the board's is two AUIRS2184S half-bridge drivers, metering_egr
-    sheet, chosen after this drawing was first made), so the four internal
-    power switches are not drawn as discrete symbols here -- they ARE
-    modelled, as four generic switches plus body diodes, in the netlist,
-    but drawing four unlabelled switch symbols would suggest a part
-    selection that has not been made. The motor and the kill-clamp
-    pulldowns are real, modelled parts and are drawn solid; the driver
-    IC's internal FETs and the position pot are the board's actual
-    parts but are not this netlist's own elements, so the pot is dashed
-    per this file's convention (see e.g. injector_boost's R_sense) and
-    cited to sensor_ratiometric.cir rather than redrawn.
+    uses for its supervisor IC: the block models the function, not a part.
+    The board's bridge (metering_egr sheet, 22 Sep 2026, after this drawing
+    was first made) is two AUIRS2184S half-bridge drivers and four 100 V
+    FETs on VBAT_EGR, pin 06's own feed. The netlist models the four
+    switches as generic switches plus body diodes, so they are not drawn
+    as discrete symbols here. The motor and the kill-clamp pulldowns are
+    real, modelled parts and are drawn solid; the position pot is the
+    board's actual part but not this netlist's own element, so it is
+    dashed per this file's convention (see e.g. injector_boost's R_sense)
+    and cited to sensor_ratiometric.cir rather than redrawn.
 
     Trap from this file's own header, hit while building this one: the
     Motor element inherits the PREVIOUS element's direction unless given
@@ -428,13 +433,15 @@ def egr_hbridge(d):
     out1 = ic.absanchors["out1"]
     out2 = ic.absanchors["out2"]
     d += elm.Ground().at(ic.absanchors["gnd"])
-    # the battery feeds the bridge's high sides, as in the netlist (S1, S3)
+    # the battery feeds the bridge's high sides, as in the netlist (S1, S3);
+    # on the board that feed is VBAT_EGR, from pin 06 through its own FET
     d += elm.Line().down().at(ic.absanchors["vbat"]).length(1.0)
-    d += elm.Dot(open=True).label("BATT +\n13.5 V", "bottom")
+    d += elm.Dot(open=True).label("VBAT_EGR\n(pin 06)", "bottom")
 
-    # ---- kill-clamp pulldowns on IN1/IN2, drawn once each: the real
-    # modelled parts (Rpd=470, kill FET keyed to the supervisor's RESET,
-    # same topology supervisor.cir already validated). ----
+    # ---- kill-clamp pulldowns on IN1/IN2: the real modelled parts
+    # (Rpd=470, kill FET keyed to the supervisor's RESET, same topology
+    # supervisor.cir already validated). Drawn in full on IN1 only: IN2's
+    # identical branch, dropped from the upper line, ran through IN1's. ----
     k1 = (in1[0] - 2.0, in1[1])
     d += elm.Line().left().at(in1).tox(k1[0])
     d += (kn1 := elm.Dot())
@@ -446,16 +453,10 @@ def egr_hbridge(d):
     d += elm.Line().left().at(kn1.center).length(1.3)
     d += elm.Dot(open=True).label("MCU pin 59\n(EGR HIGH)", "left")
 
-    k2 = (in2[0] - 2.0, in2[1])
-    d += elm.Line().left().at(in2).tox(k2[0])
-    d += (kn2 := elm.Dot())
-    d += elm.Resistor().down().at(kn2.center).length(1.2).label("Rpd\n470", loc="right")
-    d += (kf2 := elm.NFet(bulk=False).right().anchor("drain"))
-    d += elm.Ground().at(kf2.source)
-    d += elm.Line().down().at(kf2.gate).length(0.5)
-    d += elm.Dot(open=True).label("kill (RESET)", "bottom")
-    d += elm.Line().left().at(kn2.center).length(1.3)
+    d += elm.Line().left().at(in2).tox(kn1.center[0] - 1.3)
     d += elm.Dot(open=True).label("MCU pin 81\n(EGR LOW)", "left")
+    d += elm.Label().at((in2[0] - 1.65, in2[1] + 0.15)).label(
+        "same Rpd 470 and\nkill FET as IN1", valign="bottom")
 
     # ---- the motor between OUT1/OUT2, nothing else on those nodes. Until
     # 8 Dec 2026 BATT+ was drawn on OUT1's node, which shorts that output
@@ -473,32 +474,36 @@ def egr_hbridge(d):
     # ---- position feedback: not this netlist's own front end ----
     d += elm.Line().down().at((m.center[0], m.center[1] - 0.7)).length(0.5).linestyle("--")
     d += elm.Potentiometer().down().linestyle("--").label(
-        "position pot\n(pin 37)", loc="right")
+        "position pot\n(pin 37)", loc="bottom")
     d += elm.Line().down().length(0.4).linestyle("--")
-    d += elm.Dot(open=True).linestyle("--")
-    d += elm.Label().at((m.center[0] - 1.6, m.center[1] - 4.2)).label(
-        "to sensor_ratiometric.cir\n(Group A, already built)")
+    d += elm.Dot(open=True).linestyle("--").label(
+        "to pin 37's 100k/160k input", "right")
 
-    d += elm.Label().at((0.0, -6.5)).label(
-        "dashed: on the board, not in this netlist -- the driver's internal\n"
-        "FETs are modelled generically (four switches + body diodes), the\n"
-        "position pot is a REAL front end but it is sensor_ratiometric.cir's,\n"
-        "not a new one (see that block's pins 41/35/80/37)")
+    d += elm.Label().at((-3.6, -6.0)).label(
+        "The bridge block stands for the board's two AUIRS2184S drivers and four\n"
+        "100 V FETs, which the netlist models as four switches with body diodes.\n"
+        "Dashed: the position pot, a real part but not this netlist's element. Its\n"
+        "loading of the 100k/160k input is 0.24 % of full scale at worst.",
+        halign="left", valign="top")
     return "EGR actuator H-bridge -- pins 59 / 81, position feedback pin 37"
 
 
 def emi_filter(d):
-    """Power chain stage 1 -- CISPR 25 differential input filter."""
-    d += elm.Dot(open=True).label("BATT +\npin 21", "left")
+    """Power chain, after the fuse -- CISPR 25 differential input filter.
+    On the board the order is pin 04 -> F101 5 A -> this filter -> TVS
+    (hw/gen_sheet_power_input.py). Values are the netlist's elements: C1
+    4.4u (two 2.2u parts; the netlist's header still says 4.7 uF), Lf
+    0.47u (Wurth 744314047) with the sheet's 120R across it."""
+    d += elm.Dot(open=True).label("pin 04\nvia F101 5 A", "left")
     d += elm.Line().right().length(0.5)
     d += elm.Inductor2().right().label("L1\n22u")
     d += (n1 := elm.Dot())
-    d += elm.Inductor2().right().at(n1.center).label("FB1\nferrite 0.5u / 120R")
+    d += elm.Inductor2().right().at(n1.center).label("Lf 0.47u\nwith Rf 120R across")
     d += (n2 := elm.Dot())
     d += elm.Line().right().length(3.4)
-    d += elm.Dot(open=True).label("to fuse ->\nTVS stage", "right")
+    d += elm.Dot(open=True).label("to TVS stage", "right")
 
-    d += elm.Capacitor().down().at(n1.center).label("C1\n4u7")
+    d += elm.Capacitor().down().at(n1.center).label("C1\n2 x 2.2u")
     d += elm.Ground()
 
     d.push()
@@ -517,31 +522,40 @@ def emi_filter(d):
 
 
 def reverse_battery(d):
-    """Power chain stage 2 -- ideal-diode controller and P-FET. Sits
-    downstream of the TVS clamp per spec sec.4's stage order, so this FET
-    sees the clamped ~50 V, not the raw pulse -- see transient_clamp."""
+    """Power chain, after the TVS -- Q1, a P-FET with a passive gate, as
+    hw/gen_sheet_power_input.py draws it since 22 Sep 2026: drain to the
+    battery side, source to the load, 47k from gate to ground, a 12 V zener
+    from gate (anode) to source (cathode). Vgs = -V(load), so it conducts
+    whenever the load side is positive and turns off when that side is
+    pulled to zero -- the switch model reverse_battery.cir runs (path B,
+    against a Schottky). There is no controller IC: this node swings from
+    +73.3 V (pulse 2a) to -47.8 V (pulse 1), and none checked spans both
+    (LM74700-Q1 to +65 V, LM5050-1-Q1 from -0.3 V). An earlier version of
+    this drawing showed a controller; the board never had one."""
     d += elm.Dot(open=True).label("from TVS\nstage", "left")
-    d += elm.Line().right().length(0.8)
-    d += (q := elm.PFet(bulk=False).right().anchor("source"))
-    d += elm.Line().right().at(q.drain).length(1.0)
-    d += (n := elm.Dot())
+    d += elm.Line().right().length(1.0)
+    # theta(-90) anchored at the drain: drain left, source right, gate below.
+    d += (q := elm.PFet(bulk=False).theta(-90).anchor("drain"))
+    d += elm.Line().right().at(q.source).length(1.4)
+    d += (s := elm.Dot())
     d += elm.Line().right().length(1.4)
-    d += elm.Dot(open=True).label("to buck VIN", "right")
+    d += elm.Dot(open=True).label("to buck VIN\n(VBAT_PROT)", "right")
+    d += elm.Label().at((q.center[0], q.source[1] + 0.75)).label("Q1  SQD50P08-25L")
 
-    # Controller box below the FET, with its gate lead dropping into it.
-    # The first render put this caption straight through the transistor.
-    d += elm.Line().down().at(q.gate).length(1.6)
+    d += elm.Line().down().at(q.gate).length(0.8)
     d += (g := elm.Dot())
-    d += elm.Label().at((g.center[0], g.center[1] - 0.55)).label(
-        "ideal-diode controller\nwatches polarity, drives the gate")
+    d += elm.Resistor().down().at(g.center).label("47k", loc="bottom")
+    d += elm.Ground()
+    d += elm.Line().right().at(g.center).tox(s.center)
+    d += elm.Zener().up().toy(s.center).label("12 V", loc="bottom")
 
-    # Placed above the FET rather than at n: the "from TVS stage" label
-    # change shifted nothing structurally, but this caption already sat
-    # on top of the FET symbol before that edit -- pre-existing collision,
-    # fixed here rather than carried forward.
-    d += elm.Label().at((q.drain[0] + 0.7, q.source[1] + 0.55)).label(
-        "< 0.3 V drop -- 24 mV at 3 A")
-    return "Reverse-battery protection -- ideal diode, not a Schottky"
+    d += elm.Label().at((-1.6, -6.2)).label(
+        "On whenever the load side is positive, off when it is pulled to zero.\n"
+        "No controller IC spans this node's +73.3 V to -47.8 V swing.\n"
+        "Drop 24 mV at 3 A, against a Schottky's 0.47 V; a reversed\n"
+        "battery (-14 V) is blocked.",
+        halign="left", valign="top")
+    return "Reverse-battery protection -- passive P-FET, not a Schottky"
 
 
 def buck_preregulator(d):
@@ -626,7 +640,11 @@ def mcu_pdn(d):
 
 
 def vr_conditioner(d):
-    """Crank speed input -- pins 52 / 74 / 30."""
+    """Crank speed input -- pins 52 / 74 / 30. Drawn as vr_conditioner.cir
+    models it (Rsr 1k, Rlr 100k, a hysteretic switch at 0 V, +/-0.2 V).
+    The note gives the board's parts from hw/gen_sheet_speed_inputs.py,
+    which the block's later checks (DG-6-K amplitude, the +/-198 mV
+    window, clamp current) are computed with."""
     d += elm.Dot(open=True).label("VR +\npin 52", "left")
     d += elm.Line().right().length(0.5)
     d += elm.Resistor().right().label("R1 1k")
@@ -634,55 +652,65 @@ def vr_conditioner(d):
     d += elm.Line().right().length(1.6)
     d += (cmp := elm.Dot())
     d += elm.Line().right().length(1.4)
-    d += elm.Dot(open=True).label("FlexTimer\ncapture", "right")
+    d += elm.Dot(open=True).label("MCU capture\nPTB2 / FTM1_CH0", "right")
 
     d += elm.Resistor().down().at(n.center).label("R2\n100k")
     d += elm.Ground()
 
-    d += elm.Label().at((cmp.center[0] + 0.1, cmp.center[1] + 0.6)).label(
-        "comparator, threshold 0 V, hysteresis +/-0.2 V")
+    d += elm.Label().at((cmp.center[0] - 0.3, cmp.center[1] + 0.45)).label(
+        "comparator, threshold 0 V, hysteresis +/-0.2 V", halign="left", valign="bottom")
     d += elm.Line().down().at(cmp.center).length(0.8)
     d += elm.Dot(open=True).label("VR -\npin 74", "bottom")
+    d += elm.Label().at((-1.6, -4.4)).label(
+        "Drawn as the netlist models it. On the board (TLV3201-Q1 comparator):\n"
+        "4.7k, 1 nF and a BAV199-Q clamp per leg, both legs 100k to a mid-rail\n"
+        "bias, 33k from the output back to IN+ (+/-198 mV), SMAJ48CA across the pair.\n"
+        "DG-6-K sensor: 45 V at 1500 rpm; cranking at 150 rpm, widest gap, 0.51 V:\n"
+        "2.6x the window.",
+        halign="left", valign="top")
     return "Crank VR conditioner -- zero-cross, not a fixed threshold"
 
 
 def cam_frontend(d):
     """ECU pins 45/46/44 -- cam Hall sensor, open-collector, into
     PTB3/FTM1_CH1. Drawn as network B (the transient/switching network):
-    R1/R2/C1/D1 identical in value to sensor_ratiometric.cir's own front
-    end, just with the sensor's open-collector output (S1, a switch to
-    ground) standing in place of an analog source."""
+    R1/R2/C1, the BAV199-Q clamp (D1/D2) and Rpc 1k are the same values as
+    sensor_ratiometric.cir's own front end, with the sensor's open-collector
+    output (S1, a switch to ground) in place of an analog source. The node
+    is the harness line, pin 46. D1/D2 replaced a 3.3 V zener (LOWV-CLAMP)."""
     d += elm.Dot(open=True).label("5V_SENSOR\npin 45", "left")
     d += elm.Line().right().length(0.6)
     d += elm.Resistor().right().label("R1\n10k")
+    d += (pin46 := elm.Dot().label("pin 46", "top"))
+    d += elm.Line().right().length(1.6)
     d += (node := elm.Dot())
-    d += elm.Line().right().length(3.5)
-    d += elm.Dot(open=True).label("MCU capture\nPTB3 / FTM1_CH1", "right")
 
     d += elm.Resistor().down().at(node.center).length(1.6).label("R2\n16k",
                                                                    loc="bottom")
     d += elm.Ground()
 
-    d.push()
-    d += elm.Line().right().at(node.center).length(1.3)
-    d += elm.Dot()
-    d += elm.Capacitor().down().label("C1\n22n", loc="bottom")
-    d += elm.Ground()
-    d.pop()
-
-    d += elm.Line().right().at(node.center).length(2.6)
-    d += elm.Dot()
-    d += elm.Zener().down().label("D1\n3.3 V", loc="bottom")
+    d += elm.Line().right().at(node.center).length(1.6)
+    d += (n2 := elm.Dot())
+    d += elm.Capacitor().down().at(n2.center).label("C1\n22n", loc="bottom")
     d += elm.Ground()
 
-    # The sensor itself: open-collector to ground. Routed OFF to the left
-    # of the R2/ground column below the node -- dropping it straight down
-    # from node.center would stack it on top of R2's own ground symbol.
+    d += elm.Line().right().at(n2.center).length(1.8)
+    d += (n3 := elm.Dot())
+    d += elm.Diode().up().at(n3.center).label("D1", loc="bottom")
+    d += elm.Vdd().label("3V3_MCU")
+    d += elm.Diode().down().at(n3.center).reverse().label("D2", loc="bottom")
+    d += elm.Ground()
+    d += elm.Line().right().at(n3.center).length(0.6)
+    d += elm.Resistor().right().label("Rpc\n1k")
+    d += elm.Dot(open=True).label("MCU capture\nPTB3 / FTM1_CH1", "right")
+
+    # The sensor itself: open-collector to ground, hanging from its own
+    # pin-46 node between R1 and R2. (It used to branch 2.2 units left of
+    # the R2 node, which ran its wire back along R1 and drew R1 shorted.)
     # It IS a real netlist element (S1/HALLSW), not a dashed/undrawn part,
     # so it is drawn solid.
-    hall_x = node.center[0] - 2.2
-    d += elm.Line().left().at(node.center).tox(hall_x)
-    d += elm.Line().down().length(1.0)
+    hall_x = pin46.center[0]
+    d += elm.Line().down().at(pin46.center).length(1.0)
     d += (sw := elm.Switch().down())
     d += elm.Line().down().length(0.8)
     d += elm.Dot(open=True).label("pin 44, sensor gnd", "bottom")
@@ -692,13 +720,12 @@ def cam_frontend(d):
     d += elm.Label().at((sw.center[0] - 2.6, sw.center[1])).label(
         "Hall sensor\n(open collector)")
 
-    d += elm.Label().at((hall_x - 2.2, node.center[1] - 6.2)).label(
-        "R1/R2/C1/D1: identical values to sensor_ratiometric.cir's own\n"
-        "5V_SENSOR front end -- same divider ratio, same filter corner,\n"
-        "same clamp. Not a coincidence: pin 46 is not 5 V tolerant on this\n"
-        "MCU (S32K1xx datasheet Vih max = VDD+0.3 V), so the spec's literal\n"
-        "'pull-up to 5V_SENSOR' has to be divided into the 3.3 V domain\n"
-        "before PTB3, the same treatment every other 5 V-rail input gets.")
+    d += elm.Label().at((hall_x - 4.4, node.center[1] - 5.6)).label(
+        "R1/R2/C1, D1/D2 and Rpc: sensor_ratiometric.cir's values -- same divider\n"
+        "ratio, same filter corner, same clamp tail. Pin 46 is not 5 V tolerant on\n"
+        "this MCU (S32K1xx datasheet: VIH max = VDD + 0.3 V), so the 5 V pull-up\n"
+        "is divided into the 3.3 V domain before PTB3, as every 5 V-rail input is.",
+        halign="left", valign="top")
     return "Cam signal front-end -- pins 45 / 46 / 44"
 
 
@@ -711,13 +738,13 @@ def sensor_differential(d):
     (see the 2026-09-18 schematic-drift report).
 
     sensor_differential.cir models ONE divider (R1/R2, 10k/16k, identical
-    to sensor_ratiometric's -- single-ended, referenced to ECU ground)
-    plus a behavioral gain block (Bd: 16/26 gain matched to that same
-    ratio, plus an 80 dB CMRR term) standing in for a differential/
-    instrumentation amplifier -- not a second resistor divider. Drawn
-    here as a generic op-amp symbol, since the netlist doesn't model
-    discrete gain-setting resistors for it and neither vendor studied in
-    memo 09 published an internal schematic to draw instead.
+    to sensor_ratiometric's -- single-ended, referenced to ECU ground),
+    kept as the comparison, plus a behavioral block (Bd) for the part the
+    board uses on pins 41 and 80: TI INA592 in its native G = 1/2, with
+    the datasheet's 88 dB minimum CMRR (SBOS914F), chosen 22 Sep 2026.
+    Before that Bd was a 16/26 gain with an 80 dB figure and no part
+    chosen. Drawn as a generic op-amp symbol: the INA592's gain resistors
+    are inside the chip.
 
     Rg (gs to ECU ground) is the netlist's actual subject: the shared
     harness + connector resistance in pin 34's return path, swept
@@ -735,7 +762,7 @@ def sensor_differential(d):
     d += elm.Resistor().right().label("R1\n10k")
     d += (nse := elm.Dot())
     d += elm.Line().right().length(1.2)
-    d += elm.Dot(open=True).label("MCU ADC\nsingle-ended", "right")
+    d += elm.Dot(open=True).label("single-ended\n(comparison)", "right")
     d += elm.Resistor().down().at(nse.center).length(2.2).label("R2\n16k", loc="bottom")
     d += elm.Ground()
 
@@ -751,33 +778,23 @@ def sensor_differential(d):
         "own return current, sharing this ground via splice V3. It is\n"
         "what moves gs; Rg is what decides how far it moves.")
 
-    # amp sits well above row A (single-ended) so neither its wires nor
-    # its top caption come near anything else -- the trap this file's
-    # rotated/multi-anchor elements keep hitting.
-    # sign=False: schemdraw's own +/- glyphs inherit the element's
-    # rotation, and the minus renders as a bare vertical bar on an
-    # op-amp oriented this way -- the same rotated-label trap as loc=.
-    # Place both signs at explicit coordinates instead.
-    d += (amp := elm.Opamp(sign=False).at((1.2, 4.5)))
-    # This Opamp inherits the previous element's "down" direction, so it
-    # is rotated: its inputs sit along the TOP edge, not the left one.
-    # Offset the signs downward into the triangle, not sideways -- a +x
-    # offset slides them along that edge and away from their own pins.
-    # in1 takes the sensor signal, in2 the shared ground; getting these
-    # the wrong way round inverts the measurement.
-    d += elm.Label().at((amp.absanchors["in1"][0],
-                         amp.absanchors["in1"][1] - 0.45)).label("+")
-    d += elm.Label().at((amp.absanchors["in2"][0],
-                         amp.absanchors["in2"][1] - 0.45)).label("−")
-    d += elm.Line().up().at(sa.center).toy(amp.absanchors["in1"][1])
-    d += elm.Line().right().tox(amp.absanchors["in1"][0])
-    d += elm.Line().up().at(gs.center).toy(amp.absanchors["in2"][1])
+    # The amp points right, with schemdraw's own signs: in1 is the
+    # inverting input (upper), in2 the non-inverting one (lower). The
+    # sensor (sa) goes to in2 and the shared ground (gs) to in1 -- the
+    # wrong way round inverts the measurement. gs's wire runs above the
+    # top of sa's, so the two never cross. (An earlier version let the
+    # amp inherit "down": its inputs sat on the triangle's top edge and
+    # both wires ran along that edge, so neither input could be read.)
+    d += (amp := elm.Opamp().right().anchor("in2").at((1.6, 3.0)))
+    d += elm.Line().up().at(sa.center).toy(amp.absanchors["in2"][1])
     d += elm.Line().right().tox(amp.absanchors["in2"][0])
+    d += elm.Line().up().at(gs.center).toy(amp.absanchors["in1"][1])
+    d += elm.Line().right().tox(amp.absanchors["in1"][0])
     d += elm.Line().right().at(amp.absanchors["out"]).length(1.2)
-    d += elm.Dot(open=True).label("MCU ADC\ndifferential", "right")
-    d += elm.Label().at((amp.absanchors["center"][0] - 0.9, amp.absanchors["center"][1] + 2.2)).label(
-        "diff amp -- netlist's Bd: gain 16/26 (matches the single-\n"
-        "ended ratio) plus a realistic 80 dB CMRR term")
+    d += elm.Dot(open=True).label("MCU ADC\n(the board's path)", "right")
+    d += elm.Label().at((amp.absanchors["center"][0], amp.absanchors["center"][1] + 1.7)).label(
+        "INA592 -- netlist's Bd: gain 1/2, CMRR 88 dB\n"
+        "minimum (TI SBOS914F), on pins 41 and 80")
     return "Differential sensor front-end -- rejects shared-ground offset"
 
 
@@ -786,7 +803,7 @@ def boost_converter(d):
     drawn because the converter physically has them, but the netlist below
     is charge-balance only -- a current source standing in for all three
     (see the RESULT NOTE), so all three are dashed."""
-    d += elm.Dot(open=True).label("BATT +\n13.5 V", "left")
+    d += elm.Dot(open=True).label("VBAT_INJ\n(pin 04)", "left")
     d += elm.Line().right().length(0.5)
     d += elm.Inductor2().right().linestyle("--").label("L")
     d += (sw := elm.Dot())
@@ -803,61 +820,96 @@ def boost_converter(d):
         "boost\nswitch")
     d += elm.Ground()
 
-    d += elm.Capacitor().down().at(rail.center).label("Cres 41u\n2x82u 80V series")
+    d += elm.Capacitor().down().at(rail.center).label("Cres 41u\n2x82u 80V series", loc="bottom")
     d += elm.Ground()
 
-    d += elm.Label().at((rail.center[0] + 0.5, rail.center[1] - 3.1)).label(
+    d += elm.Label().at((sw.center[0] - 2.4, sw.center[1] - 4.2)).label(
         "reservoir supplies the 38 us peak phase only --\n"
-        "hold current comes from the battery, 28x the charge")
+        "hold current comes from the battery, 29x the charge",
+        halign="left", valign="top")
     return "Injector boost rail -- the reservoir does the work"
 
 
 def ntc_frontend(d):
-    """U2's NTC branch -- pin 79."""
-    d += elm.Dot(open=True).label("5V_SENSOR", "left")
-    d += elm.Line().right().length(0.6)
-    d += elm.Resistor().right().label("Rpu\n2k2")
-    d += (n := elm.Dot())
-    d += elm.Line().right().length(1.5)
+    """A bare NTC, ECU pins 79 (charge air, in the boost sensor) and 33
+    (coolant), drawn as built (hw/gen_sheet_sensors_analog.py, ntc_channel):
+    2.49k 0.1 % from 5V_SENSOR_A, then 100k/160k into the same 22 nF /
+    BAV199-Q / 1k tail as every analog channel. U2 was answered on
+    22 Nov 2026 (decisions log 33): the element is a bare NTC.
+
+    ntc_frontend.cir compares a 2.2k divider with a 100 uA source; its
+    "as built" checks in run_sim.py use the 2.49k and the 260k load. The
+    100k/160k is not an INA592 because the INA592's input would load the
+    NTC with 18k +/-20 %."""
+    d += elm.Dot(open=True).label("5V_SENSOR_A", "left")
+    d += elm.Line().right().length(0.5)
+    d += elm.Resistor().right().label("Rpu\n2.49k")
+    d += (n := elm.Dot().label("pin 79 / 33", "top"))
+    d += elm.Thermistor().down().at(n.center).label("NTC\n2.5k at 25 C", loc="bottom")
+    d += elm.Line().down().length(0.3)
+    d += elm.Dot(open=True).label("pin 34, sensor gnd", "bottom")
+
+    d += elm.Line().right().at(n.center).length(0.5)
+    d += elm.Resistor().right().label("100k")
+    d += (n2 := elm.Dot())
+    d += elm.Resistor().down().at(n2.center).label("160k", loc="bottom")
+    d += elm.Ground()
+    d += elm.Line().right().at(n2.center).length(1.6)
+    d += (n3 := elm.Dot())
+    d += elm.Capacitor().down().at(n3.center).label("22n", loc="bottom")
+    d += elm.Ground()
+    d += elm.Line().right().at(n3.center).length(1.6)
+    d += (n4 := elm.Dot())
+    d += elm.Diode().up().at(n4.center).label("BAV199", loc="bottom")
+    d += elm.Vdd().label("3V3_MCU")
+    d += elm.Diode().down().at(n4.center).reverse()
+    d += elm.Ground()
+    d += elm.Line().right().at(n4.center).length(0.6)
+    d += elm.Resistor().right().label("1k")
     d += elm.Dot(open=True).label("MCU ADC", "right")
 
-    d += elm.Thermistor().down().at(n.center).label("NTC\n2k5 at 25 C", loc="bottom")
-    d += elm.Line().down().length(0.3)
-    d += elm.Dot(open=True).label("pin 34", "bottom")
-
-    d.push()
-    d += elm.Line().right().at(n.center).length(1.0)
-    d += elm.Dot()
-    d += elm.Capacitor().down().label("C 22n", loc="bottom")
-    d += elm.Ground()
-    d.pop()
-    d += elm.Label().at((n.center[0] + 0.4, n.center[1] - 3.2)).label(
-        "divider, not a current source: 88R to 59k is 670:1,\n"
-        "and a current source runs out of rail at the cold end")
-    return "NTC temperature front-end -- pin 79, U2's NTC branch"
+    d += elm.Label().at((-1.6, -4.9)).label(
+        "A divider, not a current source: 88R (150 C) to 59k (-40 C) is 670:1, and a\n"
+        "100 uA source would need 5.9 V at -40 C. The netlist studies a 2.2k pull-up;\n"
+        "as built 2.49k and a 260k load the firmware takes out exactly. An open sensor\n"
+        "reads 4.95 V and the coldest real one 4.71 V, either side of the 4.8 V limit.",
+        halign="left", valign="top")
+    return "NTC temperature front-end -- pins 79 and 33, as built"
 
 
 def metering_unit_pwm(d):
-    """Fuel metering unit driver -- ECU pin 88."""
-    d += elm.Dot(open=True).label("BATT + (fused 20 A, 8F1)", "top")
-    d += elm.Line().right().length(0.6)
+    """Fuel metering unit driver -- ECU pin 88 is the valve's return, the
+    FET's drain. The valve's other pin is on the main-relay line (Bosch
+    terminal diagram; the netlist's header still says fused battery, 8F1,
+    from the harness drawing). On the board (hw/gen_sheet_metering_egr.py)
+    the freewheel diode's cathode goes to VBAT_PROT, the FET is an
+    IPD90N10S4-06 and a 50 mR shunt with an INA181A1 measures the current
+    the closed loop holds."""
+    # The supply comes in from above, so the freewheel branch's top wire
+    # does not run through its terminal (an earlier layout put the open
+    # dot on that wire).
     d += (top := elm.Dot())
-    d += elm.Inductor().down()
+    d += elm.Line().up().at(top.center).length(0.8)
+    d += elm.Dot(open=True).label("13.5 V, main-relay line (87)", "top")
+    d += elm.Inductor().down().at(top.center)
     d += (drain := elm.Dot())
-    d += elm.Label().at((top.center[0] + 1.15, top.center[1] - 1.5)).label(
-        "metering unit\n3.75R nom., L unmeasured")
+    d += elm.Label().at((top.center[0] + 0.45, top.center[1] - 1.5)).label(
+        "metering unit\n3.75R nom., L unmeasured", halign="left")
 
     d += elm.Line().left().at(top.center).length(1.8)
-    d += elm.Diode().down().reverse().label("D1\nfreewheel", loc="left")
+    d += elm.Diode().down().reverse().label("D1 freewheel\n(to VBAT_PROT\non the board)", loc="left")
     d += elm.Line().right().tox(drain.center)
+
+    d += elm.Line().right().at(drain.center).length(2.6)
+    d += elm.Dot(open=True).label("pin 88", "right")
 
     d += (q := elm.NFet(bulk=False).at(drain.center).anchor("drain"))
     d += elm.Line().down().at(q.source).length(0.3)
     d += (sense := elm.Dot())
-    d += elm.Resistor().down().label("R_sense")
+    d += elm.Resistor().down().label("R_sense\n50m")
     d += elm.Ground()
     d += elm.Line().right().at(q.gate).length(0.7).label(
-        "PWM, pin 88", loc="right")
+        "MU_PWM from the MCU", loc="right")
     return "Fuel metering unit driver -- pin 88, low-side PWM"
 
 

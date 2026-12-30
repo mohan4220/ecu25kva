@@ -29,90 +29,81 @@ BLOCKS = {
     "power": ("01", "Power chain", "From the battery terminal to the MCU rail. Six stages, each one a "
               "different failure it has to survive.", [
         ("emi_filter", "EMI input filter", "pin 04 (pin 21 before Bosch)",
-         "Two LC stages between the battery and everything else, measured 50 ohm to 50 ohm the way a "
-         "LISN would see it.",
-         "One stage is not enough, and the reason is the capacitor: C1's own lead inductance puts its "
-         "self-resonance near 1.9 MHz, and above that it stops being a capacitor. Stage two picks up "
-         "there. The damper across C2 is not optional either — without it the ferrite and C2 ring at "
-         "717 kHz and hand back 12 dB right where the switching frequency's second harmonic sits.",
+         "Two LC stages between the 5 A fuse on pin 04 and the TVS, measured 50 ohm to 50 ohm the way a "
+         "LISN would see it. C1 is two 2.2 µF 100 V parts in parallel: 4.7 µF is not made at 100 V in "
+         "the automotive range, and this node sees 73.3 V.",
+         "One stage is not enough, and the reason is the capacitor: C1's own lead inductance makes it "
+         "self-resonate in the low megahertz, and above that it stops being a capacitor. Stage two, a "
+         "ferrite with 120 ohms across it, picks up there. The damper across C2 is not optional either — "
+         "without it the ferrite and C2 ring near 0.7 MHz and hand back 12 dB right where the switching "
+         "frequency's second harmonic sits.",
          "Differential mode only. Common-mode noise — both wires swinging together against chassis, "
          "which is most real automotive failures — needs the common-mode choke, and that cannot be "
          "modelled honestly without a layout to give it a return path."),
         ("reverse_battery", "Reverse-battery protection", "—",
-         "A P-FET held on by a controller that watches polarity, compared against the obvious Schottky.",
+         "A P-FET with a passive gate — 47k to ground and a 12 V zener from gate to source — compared "
+         "against the obvious Schottky. It conducts whenever the load side is positive and turns off "
+         "when that side is pulled to zero.",
          "Somebody will reverse the jump leads eventually. A Schottky survives it and charges you 0.46 V "
-         "on every amp forever; the ideal-diode arrangement costs a controller IC and drops 24 mV. At 3 A "
-         "that is 1.4 W of heat that simply never happens.",
-         "Steady state only. A real controller takes about a microsecond to turn the FET off, and current "
-         "flows backwards through the body diode during that window. The switch model here turns off "
-         "instantly, so it will always look perfect in reverse — that number is a datasheet question."),
+         "at 3 A forever; the FET drops 24 mV, so about 1.3 W of heat simply never happens. There is no "
+         "controller IC because none spans this node: it swings from +73.3 V on pulse 2a to −47.8 V on "
+         "pulse 1, while the LM74700-Q1 stops at +65 V and the LM5050-1-Q1 at −0.3 V.",
+         "Steady state only. The switch model turns off instantly, so it will always look perfect in "
+         "reverse. On the board the turn-off is set by the 47k and the FET's gate capacitance — tens of "
+         "microseconds by the board's own note — which is why the negative clamp is sized for this FET "
+         "staying on through a whole pulse. Q1 is an SQD50P08-25L, 80 V class, 31 mΩ at −4.5 V; even "
+         "the 40 mΩ ceiling gives 0.2 V at 5 A."),
         ("transient_clamp", "Transient clamp", "pin 04 (pin 21 before Bosch)",
-         "A bidirectional TVS behind a 5 A fuse, against ISO 7637-2 pulse 2a: +112 V through 2 ohms for "
-         "50 us. Second and third stages of spec sec.4's pin 21 order — EMI filter, then fuse, then this "
-         "TVS, then the reverse-battery FET.",
-         "Clamps to 50 V, which leaves 2x margin inside the buck controller's 100 V rating and keeps "
-         "60 V-class parts viable everywhere downstream.",
-         "It misses the 42 V figure the earlier documents asked for, and that figure should be dropped: "
-         "it was arbitrary, with no standard behind it. The real constraints are the parts' ratings. The "
-         "fuse (dashed in the schematic) is not modelled either — this netlist folds all series impedance "
-         "into Rsrc — and its survival under pulse 2a's repeated ~38 A instantaneous stress has not been "
-         "tested, unlike load_dump, which did check this for its own pulse."),
+         "A bidirectional TVS (SMCJ43CA) and 10 µF behind the 5 A fuse, against ISO 7637-2 pulse 2a: "
+         "+112 V through 2 ohms for 50 µs. On the board the order is pin 04, fuse F101, the EMI filter, "
+         "this TVS, then the reverse-battery FET.",
+         "It clamps to 73.3 V, 1.37× inside the buck's 100 V rating, and that number sets a rule for the "
+         "whole board: every part on VBAT_PROT is 80 V class or better. 60 V parts clear the 40 V load "
+         "dump but not this pulse. The TVS is the 1500 W SMC part rather than the 600 W SMB one at the "
+         "same 43 V standoff: the smaller part clamped at 88.6 V, an 11 % margin too thin to design to.",
+         "The fuse is not a netlist element — the netlist folds all series impedance into the source "
+         "resistance — so its stress is computed from the series current instead: 0.057 A²s, 2.5 % of "
+         "its 2.30 A²s melting I²t. The 42 V target in the earliest documents is gone: no standard stood "
+         "behind it, and the parts' ratings are the real constraint. TVS junction temperature is not "
+         "modelled."),
         ("load_dump", "Load dump", "pin 04 (pin 21 before Bosch)",
          "The same TVS and capacitor as transient_clamp, against ISO 7637-2 pulse 5b: a suppressed load "
          "dump, 40 V through 0.5 ohms for 400 ms — four orders of magnitude longer than pulse 2a.",
-         "Clamps to 38 V, comfortably inside every voltage rating in the chain — the same story as pulse "
-         "2a. But 400 ms is long enough that the limit stops being clamp voltage and becomes dissipated "
-         "energy: the TVS absorbs roughly 46 J at ~116 W average, which is on the order of 100x an "
-         "SMBJ-class part's single-pulse energy rating and its continuous power rating both. This block "
-         "FAILS on purpose — a TVS sized against pulse 2a's peak voltage was never sized against pulse "
-         "5b's energy, because nothing before this block asked the energy question. But the whole failure "
-         "turns on one inequality: re-run at Us* = 35 V, the figure usually quoted for a 12 V suppressed "
-         "dump, and the TVS never reaches its 36.7 V breakdown — 0.000 A, 0 J, no problem at all. So the "
-         "finding is not that an SMBJ33CA cannot survive a load dump. It is that a TVS whose standoff sits "
-         "BELOW the dump level gets forced to conduct during a normal event and then has to absorb it. "
-         "The fix is a higher standoff (SMBJ40CA/45CA class), not a bigger energy rating: the TVS then "
-         "stays off and the buck, rated 100 V, rides 40 V without complaint. Energy absorption only "
-         "becomes unavoidable under pulse 5a.",
+         "The node holds 39.6 V and the TVS stays off: its 43 V standoff clears the dump, so it absorbs "
+         "0 J, and the buck, rated 100 V, rides 40 V without complaint. That is the fix this block "
+         "forced. The SMBJ33CA first used had a 33 V standoff, below the dump, so a normal event forced "
+         "it to conduct and absorb about 38 J — some 76× its single-pulse rating. The answer was a higher "
+         "standoff, not a bigger energy rating, and the part became the SMCJ43CA on 20 Sep 2026. Energy "
+         "absorption only becomes unavoidable under pulse 5a.",
          "Whether this pulse even applies: 5b assumes the alternator's rectifier is suppressed/clamping. "
          "That has not been confirmed for this genset — if it is not, the real event is pulse 5a "
          "(65–87 V, unclamped), a harder problem this block does not simulate. Also not modelled: the "
          "real pulse's exponential-decay shape (approximated here as a trapezoid, which is pessimistic "
-         "in the right direction), and the TVS's actual junction thermal transient. The 5 A fuse (dashed "
-         "in the schematic, not a netlist element) does not rescue this failing case either: the fault "
-         "current is 3.04 A, 0.6x the fuse's rating, and it will not clear in 400 ms."),
+         "in the right direction). With the TVS off, the full 40 V reaches VBAT_PROT for 400 ms, so "
+         "everything there must ride it: the 5V_SENSOR cut-off opens only above 40.5–42.1 V for that "
+         "reason (see 5V_SENSOR distribution)."),
         ("negative_pulses", "Negative transients", "pin 04 (pin 21 before Bosch)",
-         "The same TVS and bulk capacitor as transient_clamp/load_dump, against ISO 7637-2's two worst "
-         "NEGATIVE pulses: pulse 1 (−150 V through 10 Ω for 2 ms, a supply disconnection from an inductive "
-         "load) and pulse 3a (−220 V through 50 Ω for 0.1 ms, simulated as a 5-pulse burst at the "
-         "standard's own 90 ms minimum repeat). Both Level IV, both sourced from research memo 06's own "
-         "severity table. This became answerable only once the TVS stopped being modelled as a single "
-         "diode, which conducts forward — and silently wrong — in reverse polarity.",
-         "The buck's own datasheet (LM5164, Absolute Maximum Ratings, fetched directly) rates VIN at "
-         "−0.3 V to 100 V — the negative limit is not a mirror of the positive one. With the reverse-"
-         "battery FET assumed to still be conducting — the honest assumption, since no turn-off delay is "
-         "sourced anywhere and pulse 3a is only 0.1 ms wide — the buck's VIN pin sees −40.7 V on pulse 1 "
-         "and −27.8 V on pulse 3a: 90–135× past that −0.3 V rating, not a thin margin. The reverse-battery "
-         "stage does nothing to prevent this on the timescale these pulses occupy; it would help enormously "
-         "if the controller reacts fast enough, and nothing here — or in reverse_battery.cir — says whether "
-         "it does. Pulse 1's TVS energy (0.707 J single event) exceeds load_dump's own ~0.5 J class bound "
-         "by 41%, a second genuine failure, not a manufactured one — TOLERANCE shows it flips to a PASS at "
-         "Level III instead of IV, the same one-inequality shape load_dump's own Us* finding has. Pulse "
-         "3a's bulk capacitor (C1) does something transient_clamp never needed to consider: its own RC "
-         "(500 µs) is five times the pulse's 90 µs flat top, so C1 arrests the excursion before the TVS "
-         "ever reaches its 36.7 V breakdown at nominal value — the TVS carries zero current, and nothing "
-         "accumulates across the 5-pulse burst. TOLERANCE shows this is fragile: the same MLCC DC-bias "
-         "derating emi_filter.cir already documents (up to 60% loss) is enough to flip the TVS into "
-         "conducting at −38.4 V instead of −27.8 V — still a small energy (4.2 mJ/pulse, far under any "
-         "rating), but a different regime, and the buck sees more negative voltage either way.",
-         "The FET's actual turn-off delay is not modelled anywhere in this repo — reverse_battery.cir's own "
-         "RESULT NOTE says its switch model 'will always look perfect in reverse' because it has none, and "
-         "no controller part is chosen to pull one from a datasheet. Both bookends (FET fully on, FET "
-         "already open) are simulated directly rather than guessing at a number in between. The burst is 5 "
-         "repeats, not the standard's ~40000 (1 hr at 90 ms minimum repeat); nothing here rules out a slow "
-         "thermal drift that would only show up over the full count, and TVS junction temperature is not "
-         "modelled at all, the same gap load_dump's own RESULT NOTE states for its much larger energy "
-         "question. Pulse 1's real ISO waveform is a decaying transient, not the flat top used here — "
-         "pessimistic in the right direction, same simplification load_dump uses for pulse 5b."),
+         "The battery input against ISO 7637-2's two worst NEGATIVE pulses: pulse 1 (−150 V through 10 Ω "
+         "for 2 ms, a supply disconnection from an inductive load) and pulse 3a (−220 V through 50 Ω for "
+         "0.1 ms, simulated as a 5-pulse burst at the standard's own 90 ms minimum repeat), both Level IV. "
+         "Since 22 Sep 2026 the buck's input has its own negative clamp: D103, a Schottky from ground, "
+         "and Q2, an N-FET switched by a TLV3201-Q1 comparator through a UCC27517A-Q1 driver, which "
+         "turns on below −100 mV.",
+         "The buck's own datasheet (LM5164) rates VIN at −0.3 V to 100 V — the negative limit is not a "
+         "mirror of the positive one. With only the TVS, and the reverse-battery FET still conducting "
+         "(the honest assumption: its turn-off takes tens of microseconds), VIN fell to −40.7 V on pulse "
+         "1, 135× past that rating. A Schottky alone still reaches −0.53 V, 1.76× past, because its own "
+         "forward drop is larger than the rating. The active clamp holds −0.18 V on pulse 1 and −0.12 V "
+         "on pulse 3a (1.67× and 2.62× inside), releases at −6.8 mV so it cannot hold on against "
+         "returning current, and recovers after every pulse. The TVS now carries nothing; the clamp "
+         "diode takes pulse 1's 13.6 A peak, inside its 20 A class.",
+         "The comparator and driver are modelled by function: a switch with the drawn network's "
+         "thresholds behind a 100 ns delay. The dip past −100 mV while the clamp engages (about 80 mV on "
+         "pulse 1) is that slope times that delay. The FET-already-open bookend is run for comparison "
+         "only. The burst is 5 repeats, not the standard's ~40000; nothing here rules out a slow thermal "
+         "drift over the full count. Pulse 1 puts 0.371 A²s through the fuse, 16 % of its melting I²t, "
+         "under the 20 % rule of thumb for repeated pulses, but the fuse's pulse-cycling data is still "
+         "open. The real ISO waveforms decay; the flat tops used here are pessimistic."),
         ("buck_preregulator", "Buck pre-regulator", "—",
          "6–40 V down to 5 V at 400 kHz, run open-loop at fixed duty so the output filter is visible.",
          "400 kHz is chosen against CISPR 25, not for size: the conducted band starts at 150 kHz, so a "
@@ -124,7 +115,7 @@ BLOCKS = {
          "none of which this model has."),
         ("sensor_rail", "5V_SENSOR distribution", "—",
          "One tracking regulator per sensor group, behind one overvoltage cut-off, with pulse 2a "
-         "applied through the real pin-21 filter.",
+         "applied through the real pin-04 filter.",
          "A shorted sensor harness is a routine fault. Each group's TPS7B4253-Q1 limits its own short "
          "at 301–520 mA, so the other two groups keep tracking 5V_MAIN and the MCU never sees the "
          "fault. The PTCs this replaced could not do that against a 1 A buck, and a battery short "
@@ -199,7 +190,7 @@ BLOCKS = {
          "A TPS3850-class windowed supervisor watching 3V3_MCU — the same rail mcu_pdn.cir characterizes "
          "— whose RESET drives, through one inverting stage, a kill FET at every protected driver gate "
          "(pin 88 metering, 73/07/29 injector low side, 03/05 injector bank high side), in parallel with "
-         "a standing 10 kΩ gate-source pulldown.",
+         "a standing 470 Ω gate-source pulldown.",
          "Research memo 11 found this board has no external watchdog, no brownout supervisor, and "
          "nothing defining output state during MCU reset — and that spec §3's other lines of defence "
          "both collapsed on 18 Sep 2026 (the fitted DSE4522 takes engine speed from this ECU over CAN, "
@@ -209,29 +200,33 @@ BLOCKS = {
          "the kill path always finishes (gate below Vgs(th), fought by an adversarial driver the whole "
          "time) before 3V3_MCU crosses 2.97 V — the S32K148's own PLL-guarantee floor — with margin that "
          "GROWS at slower ramps, so the memo's flagged-open 'slow sag' case does not threaten it. Claim "
-         "3 FAILS, and not narrowly: swept across the memo's own illustrative Crss range under this "
-         "design's own 2.8 V/µs boost-rail turn-off edge, the 10 kΩ pulldown alone lets the coupled "
-         "gate voltage exceed a representative Vgs(th) starting at Crss = 50 pF — the LOW end of that "
-         "range, not an extended one — and the memo's own hand arithmetic claiming '~5.6 mV' at 200 pF "
-         "is off by three orders of magnitude (560 µA through 10 kΩ is 5.6 V). A 300 Ω–1 kΩ pulldown "
-         "clears it with real margin; the fix is a component VALUE, not a new part.",
-         "The pin-mux gap is real and not papered over: which physical PTxx pins 88/73/07/29/03/05 "
-         "land on is still a Phase-2 item, so their individual reset pull-state defaults cannot be "
-         "stated — this model treats every protected gate generically, with no GPIO drive assumed at "
-         "all except as a deliberately adversarial stimulus. The supervisor IC's own comparator "
-         "propagation delay (assert side) is not sourced anywhere and is modelled as zero; claim 4's "
-         "tightest margin (18 µs, at the fastest ramp) is the one that delay would eat into first. The "
-         "inverting stage and kill FET's own gate-drive dynamics are collapsed into one switch with an "
-         "INFERRED Ron. Ciss=2 nF and Vgs(th)=1.0 V are class figures, not a chosen part's datasheet "
-         "numbers — no injector/metering FET has been selected yet."),
+         "3 failed, and not narrowly: under this design's own 2.8 V/µs boost-rail turn-off edge, the "
+         "original 10 kΩ pulldown let the coupled gate voltage exceed a representative Vgs(th) from "
+         "Crss = 50 pF — the LOW end of the memo's range — and the memo's hand arithmetic ('~5.6 mV' at "
+         "200 pF) was off by a factor of 1000 (560 µA through 10 kΩ is 5.6 V). The fix was a component "
+         "VALUE: 470 Ω, the largest pulldown that holds the gate below threshold at 500 pF, against the "
+         "chosen FETs' worst 300 pF. It costs 21 mA per gate held at 10 V, so a gate driver must be "
+         "25 ohm or stiffer to still reach 9.5 V; the 100 ohm this block first assumed is 4× too weak.",
+         "The model treats every protected gate generically, with no GPIO drive assumed at all except "
+         "as a deliberately adversarial stimulus. The supervisor IC's own comparator propagation delay "
+         "(assert side) is not sourced anywhere and is modelled as zero; claim 4's tightest margin "
+         "(18 µs, at the fastest ramp) is the one that delay would eat into first. The inverting stage "
+         "and kill FET's own gate-drive dynamics are collapsed into one switch with an INFERRED Ron. "
+         "Ciss = 2 nF and Vgs(th) = 1.0 V are class figures from before the board chose its FETs and "
+         "pins; of the chosen parts' figures, only the worst Crss has been checked against the sizing."),
     ]),
     "sensors": ("02", "Sensor front-ends", "Everything that turns something on the engine into a number "
                 "in the ADC.", [
-        ("sensor_ratiometric", "Ratiometric sensor input", "pins 41, 35, 80, 37",
-         "The 0.5–4.5 V pressure and position channels, scaled into a 3.3 V ADC.",
+        ("sensor_ratiometric", "Ratiometric sensor input", "pin 35",
+         "The 0.5–4.5 V rail-pressure channel (pin 35, with its own return on pin 08), scaled into a "
+         "3.3 V ADC by 10k/16k, then the tail every analog channel on the board shares: 22 nF, a BAV199-Q "
+         "clamp to 3V3_MCU and 1k into the pad. Pins 41 and 80 use a difference amplifier instead, and "
+         "pin 37 a 100k/160k divider with the same ratio.",
          "Full scale deliberately lands at 2.77 V rather than hard against the ceiling, so the protection "
          "clamp can do its job on a harness fault without ever touching the signal in normal running. "
-         "That costs a little span and buys a front-end 40 V cannot damage. The last four checks cover the "
+         "That costs a little span and buys a front-end 40 V cannot damage: on a 40 V harness short the "
+         "clamp node sits at 4.3 V and the 1k lets only 0.4 mA into the pad, against its ±3 mA "
+         "limit. The last four checks cover the "
          "ratiometric property itself, which this block was named for and did not model until the spec "
          "review caught it: a sensor's output is a fraction of its own supply, so a reading taken against "
          "an assumed 5.000 V carries the rail's whole error band — 10% here. Giving the rail its own ADC "
@@ -250,28 +245,30 @@ BLOCKS = {
          "found this is exactly what Deep Sea Electronics specifies against (+/-2 V common mode on every "
          "sender channel) and what SEDEMAC's dedicated sensor common point exists for. Note what the OEM "
          "did with the channel that could not tolerate it: rail pressure gets pin 08, spliced with nothing. "
-         "The schematic below draws one divider (R1/R2, the single-ended path) plus a generic amplifier "
-         "for the differential path, because that is what the netlist models — a behavioral gain block "
-         "(Bd: 16/26 gain, matched to R1/R2's own ratio, plus an 80 dB CMRR term), not a second resistor "
-         "divider. An earlier version of this drawing showed two dividers joined by a plain wire, which "
-         "matched neither the netlist nor any circuit that would actually reject a ground offset.",
+         "The board's answer is a TI INA592 difference amplifier on pins 41 and 80, in its native gain "
+         "of 1/2 with 88 dB minimum CMRR, and the netlist's behavioral block carries those figures. "
+         "Against the single-ended divider, kept for comparison, it is about 390× better; at the "
+         "inferred 80 dB used before the part was chosen it was 90×.",
          "The error is about half a percent of span at 1 ohm of return resistance, and that understates it. "
          "It is a bias rather than noise, so it never averages out; it grows as contacts corrode; and it "
          "is indistinguishable from a real reading — a boost pressure biased high permits more fuel, and "
          "the first symptom is smoke, not a fault code. Rg, the swept harness + connector resistance, is "
          "drawn; Ib, the 20 mA coolant-sensor current that actually moves gs, is not — it is a stimulus, "
          "not a part of this front end, and it is captioned rather than drawn for that reason."),
-        ("ntc_frontend", "NTC temperature input", "pin 79",
-         "The thermistor branch of U2, as a pull-up divider and as a constant-current source, across the "
-         "full –40 to 150 C range.",
+        ("ntc_frontend", "NTC temperature input", "pins 79, 33",
+         "A bare NTC on pins 79 (charge air) and 33 (coolant), as built: 2.49k 0.1 % from 5V_SENSOR_A, "
+         "then 100k/160k into the shared tail. The block also compares a constant-current source, across "
+         "the full –40 to 150 C range.",
          "Memo 09 found DSE drives its temperature senders with a fixed 15 mA and measures differentially, "
          "and the obvious move is to copy it. Checked against an actual charge-air NTC it does not "
          "transfer: 88 ohms to 59 kilohms is a 670:1 span against the 50:1 a genset sender covers, and a "
          "current source sized to give useful signal at 150 C demands 5.9 V from a 5 V rail at –40 C. "
          "The divider's non-linearity is what saves it — it is bounded by the supply at both ends.",
-         "Which branch this engine actually needs is still U2, and one resistance measurement at the "
-         "machine settles it. The self-heating figure should be revisited once the real sensor's "
-         "dissipation constant is known."),
+         "U2 was answered on 22 Nov 2026: the element is a bare NTC, so the divider it is. As built, an "
+         "open sensor reads 4.95 V and the coldest real one 4.71 V, either side of the 4.8 V fault limit, "
+         "and the hottest reads above the 0.1 V short limit. The INA592's 18k ±20 % input was rejected "
+         "for these pins: an open sensor would have read 4.26–4.48 V, under that limit. The self-heating "
+         "figure (2.5 mW) should be revisited once the real sensor's dissipation constant is known."),
         ("battery_sense", "Battery voltage sense", "pins 04, 06",
          "The 6–40 V system rail scaled into the ADC.",
          "The inherited 75k/10k divider was sized for a 5 V ADC and reaches 4.69 V at 40 V — it would "
@@ -283,16 +280,23 @@ BLOCKS = {
          "this drawing did) pointed a reader at the wrong resistors.",
          "Nothing subtle. A resistive divider is exactly linear and the check confirms it, which is there "
          "to catch a wrong topology rather than a wrong value."),
-        ("discrete_input", "Discrete switch input", "pins 20, 24, 71",
-         "The switched-battery inputs, active high.",
-         "This one cannot be built as a divider at all. Reading logic high at a 6 V cranking dip needs a "
-         "ratio above 0.385; staying under 3.3 V at 40 V needs it below 0.0825. No fixed ratio satisfies "
-         "both, so the original was impossible rather than merely mis-valued. A 3.0 V zener sets the "
-         "level and the divider only biases into it, which holds the output flat within 92 mV across the "
-         "whole range.",
-         "The debounce capacitor went from 100 nF to 220 nF after simulation showed the smaller value "
-         "let two threshold crossings through a bouncing contact — which firmware would have read as "
-         "two separate presses."),
+        ("discrete_input", "Discrete switch input", "pins 20, 24, 71, 21 (12 V); 43, 23, 14, 25 (to ground)",
+         "Eight switch inputs, one transistor buffer each. Pins 20, 24, 71 and 21 switch to 12 V; pins "
+         "43, 23, 14 and 25 switch to ground, with a 10k pull-up to 5V_MAIN on the board. The logic is "
+         "inverted: a 12 V input reads low at the MCU when active, and a contact input reads high when "
+         "closed.",
+         "No divider can do this. Reading logic high at a 6 V cranking dip needs a ratio above 0.385; "
+         "staying under 3.3 V at 40 V needs it below 0.0825, so the original was impossible rather than "
+         "merely mis-valued. A 3.0 V zener design came next and was rejected on 22 Sep 2026: it needs a "
+         "clamp that conducts all the time, and no zener, rail clamp or shunt reference does that inside "
+         "the pad's ratings. The buffer removes the problem: the pad only ever sees its pull-up (3.3 V) or "
+         "a saturated transistor. Over a −24 to +40 V input it stays between 0.02 and 3.30 V, a 6 V "
+         "cranking dip still reads active with the transistor's gain halved for −40 C, and 10k in series "
+         "draws 1.1 mA at 12 V, enough to keep a non-gold contact from oxidising open.",
+         "The corners simulated are the weak transistor at −40 C and a typical one at 125 C, which first "
+         "pulls the pad low at 1.3 V of input. Pin 21, the water-in-fuel sensor, uses 3.3k/1.5k, so the "
+         "sensor sees 3.4–3.6 kΩ and the filter is 4.8 ms instead of 15 ms. Pins 20 and 24 are buffered "
+         "and set up as inputs, but the firmware does not read them yet."),
         ("main_relay", "Main relay and ignition wake", "pins 50, 71",
          "Bosch's wiring gives the ECU no permanent battery feed: the main relay's contact feeds pins 04/06, "
          "and the ECU must close that relay before it has any power. Pin 71 does it in hardware, through a "
@@ -312,16 +316,20 @@ BLOCKS = {
         ("vr_conditioner", "Crank speed conditioner", "pins 52, 74, 30",
          "A variable-reluctance sensor into a zero-crossing comparator, run at both running speed and "
          "cranking speed.",
-         "A VR sensor generates voltage by induction, so its amplitude is proportional to speed: roughly "
-         "20 V peak at 1500 rpm and 2 V at cranking. A fixed 5 V threshold, which looks perfectly "
-         "sensible against a 20 V signal, produces all 30 teeth at running speed and NOTHING at cranking. "
+         "A VR sensor generates voltage by induction, so its amplitude is proportional to speed: the "
+         "DG-6-K on this engine gives 45 V peak at 1500 rpm and about half a volt at 150 rpm cranking "
+         "with the widest air gap. A fixed 5 V threshold, which looks perfectly sensible against a "
+         "large signal, produces all 30 teeth at running speed and NOTHING at cranking. "
          "That is the worst failure shape there is — it works on the bench and the engine never starts. "
          "Zero-crossing detection does not care about amplitude, and the crossing is also where the "
          "waveform is steepest and timing jitter is smallest.",
-         "A real VR signal is not a clean sine — tooth edges distort it and the missing-tooth sync gap "
-         "produces one large excursion per revolution. Amplitude at true cranking speed on a cold engine "
-         "with a weak battery can be under a volt, which is when starting matters most, and the "
-         "hysteresis window needs checking against the real sensor rather than this 2 V estimate."),
+         "The netlist models an ideal comparator with ±0.2 V hysteresis behind 1k and 100k. The board "
+         "has a TLV3201-Q1 with 4.7k, 1 nF and a BAV199-Q clamp on each leg, both legs biased to mid-rail "
+         "through 100k, and 33k of feedback that makes a ±198 mV window from E24 values; an SMAJ48CA "
+         "across the pair starts to clip only above 1777 rpm, past the 1650 rpm overspeed trip, and "
+         "clipping keeps the crossing. Cranking at the widest gap still gives 2.6× the window, and the "
+         "sensor is seen down to 58 rpm at a 1.5 mm gap. A real VR signal is not a clean sine — tooth "
+         "edges distort it and the missing-tooth gap produces one large excursion per revolution."),
         ("cam_frontend", "Cam signal front-end", "pins 45, 46, 44",
          "A cam Hall sensor's open-collector output, pulled up and divided into the 3.3 V domain before "
          "PTB3/FTM1_CH1, instead of the spec's literal pull-up straight to the 5 V sensor rail.",
@@ -334,11 +342,13 @@ BLOCKS = {
          "own values exactly, since both share the same 5V_SENSOR rail and the same target domain: 94x "
          "above the cam's 12.5 Hz signal (half crank speed at 1500 rpm, one lobe per revolution assumed) "
          "and still well below switching-frequency noise.",
-         "The real Hall sensor's saturation voltage, sink current, and internal pull-up (if any) are not "
-         "modelled — no part chosen. Lobe count is INFERRED at 1 per cam revolution; the TOLERANCE section "
-         "shows the filter margin survives a 3-lobe alternative just as well. A real cam signal's edge "
-         "shape and any duty-cycle asymmetry from target geometry are not modelled, the same limitation "
-         "vr_conditioner.cir already states for the crank signal's own non-ideal waveform."),
+         "The Hall sensor (Bosch 0 281 002 667) is checked against its datasheet rather than modelled: it "
+         "sinks 0.525 mA through the 10k pull-up, far inside its 0–20 mA rating, and its 0.5 V low sits "
+         "under the pad's 0.99 V threshold. The 22 nF filter delays an edge by 93 µs, 0.84° of crank at "
+         "1500 rpm, harmless because the cam only picks the cycle. Lobe count is INFERRED at 1 per cam "
+         "revolution; the TOLERANCE section shows the filter margin survives a 3-lobe alternative just as "
+         "well. A real cam signal's edge shape and any duty-cycle asymmetry from target geometry are not "
+         "modelled, the same limitation vr_conditioner.cir already states for the crank signal."),
     ]),
     "injection": ("04", "Injection", "The most expensive stage on the board and the reason it exists.", [
         ("injector_boost", "Why the boost rail exists", "pins 03, 05",
@@ -354,7 +364,7 @@ BLOCKS = {
          "and R already stands in for whatever series resistance the real drive path adds."),
         ("injector_turnoff", "Turn-off / recirculation", "pins 73, 07, 29",
          "The low-side switch opening at 18 A, with a recirculation diode routing the coil's current back "
-         "into the same boost cap (Cres, 47 uF) instead of a clamp that just burns it — plus a second diode "
+         "into the same boost cap (Cres, 41 µF: two 82 µF in series) instead of a clamp that just burns it — plus a second diode "
          "(D_fw) the loop needs to close, and a comparison against freewheeling to the battery instead.",
          "Research memo 10 surveyed real injector-driver topologies and ruled out a Zener/active clamp "
          "(Nexperia AN50003 flags repetitive active clamp as reliability-“Questionable”) and a bare "
@@ -363,14 +373,14 @@ BLOCKS = {
          "flourish. Simulated: 33 us to collapse 18 A to zero (memo predicted ~36 us), 25x faster than "
          "freewheeling to the battery (830 us — slower than the memo's own simplified estimate, because a "
          "real RL circuit's exponential tail matters more at 13.5 V than at 100 V). The rail bump per "
-         "event is +6.4 V, under the memo's +6.9 V ideal because real diode and switch losses are "
-         "modelled here, and it undershoots the 7.3 V on-phase droop it is paired with — net loss, not "
-         "gain, so three back-to-back events never push the rail over its 100 V setpoint. But that verdict "
+         "event is +7.3 V and the on-phase droop it is paired with 8.3 V — net loss, not gain, so three "
+         "back-to-back events never push the rail over its 100 V setpoint. But that verdict "
          "hinges on which current is being cut off: boost_converter.cir's own arrangement A has the "
          "battery supply HOLD current, not the boost rail, and recirculating a hold-current cutoff "
          "through the same diode has no offsetting boost-side draw to net against — modelled separately "
-         "here, it overshoots to 102 V on a single event. boost_converter.cir's charge regulation "
-         "(Bchga) has no bleed path either way; it just happens not to need one for the peak-only case.",
+         "here, it overshoots to 102.3 V on a single event, under the 105 V where the boost overvoltage "
+         "cutoff can first trip. boost_converter.cir's charge regulation (Bchga) has no bleed path "
+         "either way; it just happens not to need one for the peak-only case.",
          "The differential-mode EMI edge (memo's own claim 5) is not modelled — the switches here are "
          "ideal with zero transition time, so any dV/dt read off this simulation would be a solver "
          "artifact, not a FET's real slew rate. Also not modelled: diode reverse recovery (Qrr), the "
@@ -403,14 +413,18 @@ BLOCKS = {
     ]),
     "actuators": ("05", "Actuators", "Outputs that move something.", [
         ("metering_unit_pwm", "Fuel metering unit driver", "pin 88",
-         "Low-side PWM into the metering solenoid at three frequencies, all at the same duty.",
-         "Rail pressure is controlled by the AVERAGE current through this coil, and all three frequencies "
-         "produce the same average — which is what makes the control law independent of the PWM "
-         "constant. What changes is ripple, and ripple is not purely a nuisance here: a proportional "
-         "solenoid has stiction, and deliberate dither keeps it moving. At 100 Hz the period is "
-         "comparable to the coil's own 3 ms time constant and the result is 152% ripple — that is not "
+         "Low-side PWM into the metering solenoid at three frequencies, all at the same duty, then the "
+         "same coil under the closed current loop the firmware runs on the 50 mΩ shunt.",
+         "Rail pressure is controlled by the AVERAGE current through this coil. At 1 kHz and 10 kHz the "
+         "same duty gives the same average, but open loop that average is right at one temperature only: "
+         "the coil moves from 2.5 to 5 ohm over −40 to +125 C, and the open-loop current misses the "
+         "0.675 A target by +54 % and −58 %. Closing the loop on the shunt holds 0.675–0.684 A at all "
+         "three corners. Ripple is not purely a nuisance here: a proportional solenoid has stiction, and "
+         "deliberate dither keeps it moving. At 100 Hz the period is comparable to the coil's own 3 ms "
+         "time constant and the ripple is 307 % of the mean, touching zero every period — that is not "
          "dither, that is chopping, and the valve follows the PWM rather than its average.",
-         "The correct dither amplitude is a property of the specific metering unit's mechanics and is "
+         "The coil's inductance, 11.25 mH, is an assumption that keeps a 3 ms time constant; it has not "
+         "been measured. The correct dither amplitude is a property of the specific metering unit's mechanics and is "
          "manufacturer data tied to a part number — the same gap as U5, in a smaller form. Keeping the "
          "frequency a firmware constant rather than a hardware one means it can be tuned on the machine. "
          "Coil inductance is also not constant: it falls as the armature moves and as the core saturates."),
@@ -432,30 +446,30 @@ BLOCKS = {
          "This is a positional actuator, not an on/off solenoid: it is held at a commanded position, "
          "which is why it needs a bridge. Spec §4's outputs table lists pins 59/81 in the same row set as "
          "the six gates supervisor.cir already protects, but that file's own header enumerates only "
-         "88/73/07/29/03/05 — EGR was never added because this block did not exist. Reusing supervisor "
+         "88/73/07/29/03/05 — EGR was never added because this block did not exist. Reusing "
          "supervisor.cir's validated kill topology closes that gap rather than re-deriving it. The two-input "
          "\"sign\" scheme this design assumes (IN1 drives the S1+S4 diagonal, IN2 drives S3+S2) means no "
-         "combination the ECU can present ever commands one leg's own high and low side together — real "
-         "shoot-through is a property of the eventual driver IC's internal interlock, a part not yet "
-         "chosen, not something these two lines can cause on their own. Stall current (jammed, or simply "
+         "combination the ECU can present ever commands one leg's own high and low side together; on the "
+         "board each of the two AUIRS2184S half-bridge drivers takes one input per leg, so a leg's high "
+         "and low side are exclusive by construction. Stall current (jammed, or simply "
          "sitting at its own end of travel — normal operation for a positional actuator, not a fault) "
          "comes out to 4.36 A at an assumed 3 Ω armature resistance, comfortably past a class-typical "
-         "2–3 A small-actuator driver rating: the eventual part needs active current limiting, not a "
+         "2–3 A small-actuator driver rating: the bridge needs active current limiting, not a "
          "fixed series resistor. Commanding coast with current already flowing is checked with and "
          "without the body diodes, the same comparison relay_driver.cir runs for its flyback diode: with "
          "them the bridge nodes stay within a diode drop of the rail; without them the ideal-switch model "
          "produces a multi-megavolt artifact, because the motor's stored energy has nowhere else to go.",
-         "No H-bridge driver IC or FET is chosen — Ron, the body-diode figures, and the motor's Rm/Lm are "
-         "all INFERRED class figures, the same gap as every other unselected FET on this board. Whether "
-         "the eventual driver is integrated or discrete FETs behind a gate driver is undecided (memo 12 "
-         "settled this for the injector and metering stages but not for EGR), so the 470 Ω kill-clamp "
-         "value here is a uniform-standard choice, not a fresh Miller-coupling derivation for the 13.5 V "
-         "domain EGR actually runs in. No mechanical model of the actuator exists — no return-spring "
-         "constant, no gear ratio, no end-stop switches — so \"coast lets the spring close the valve\" is "
-         "stated as the assumed fail-safe direction, not simulated. Position feedback on pin 37 is not "
-         "modelled in this file at all: it is Group A ratiometric, already built and checked in "
-         "sensor_ratiometric.cir, and building a second front end here would duplicate a proven circuit "
-         "rather than reuse it."),
+         "The board's parts were chosen on 22 Sep 2026 — two AUIRS2184S half-bridge drivers and four "
+         "100 V FETs on VBAT_EGR, pin 06's own feed — but the model still uses INFERRED class figures for "
+         "Ron, the body diodes and the motor's Rm/Lm. The 470 Ω kill-clamp value here is a "
+         "uniform-standard choice, not a fresh Miller-coupling derivation for the 13.5 V domain EGR "
+         "actually runs in. No mechanical model of the actuator exists — no return-spring constant, no "
+         "gear ratio, no end-stop switches — so \"coast lets the spring close the valve\" is stated as the "
+         "assumed fail-safe direction, not simulated. Position feedback on pin 37 is not modelled in this "
+         "file: on the board it is a 100k/160k divider, the same ratio as pin 35's and light enough for "
+         "the pot's wiper, and its loading error (0.24 % of full scale at worst) is checked with the NTC "
+         "inputs. The result row that calls it Group A ratiometric predates that divider; the ratio, and "
+         "so the 0.308–2.769 V range, is unchanged."),
     ]),
     "comms": ("06", "Communications", "The bus to the genset controller.", [
         ("can_termination", "CAN split termination", "CAN H, CAN L",
@@ -471,7 +485,7 @@ BLOCKS = {
          "Termination is not the whole common-mode story; the choke is the other half and needs a layout. "
          "And this does not decide whether to fit termination at all: a 120 ohm terminator belongs at "
          "each END of the backbone, and if this ECU is not an end node, fitting one makes the bus worse. "
-         "That is U4 — so the board should carry the parts with a link and let the machine decide. "
+         "That is U4 — so the board carries the parts as a fit option and lets the machine decide. "
          "The DSE4522 terminates CAN on its terminals 18/19/20 and DSE specify 120 ohm cable, which "
          "settles the cable but not which nodes carry the terminators."),
     ]),
@@ -486,12 +500,17 @@ def results_for(name):
 
 def row_html(ok, claim, actual, expected, unit):
     cls = "ok" if ok else "bad"
+    vcls = "v"
     if isinstance(actual, str):
         val = html.escape(actual)
+        if len(actual) > 30:
+            # A sentence, not a number: let it wrap, or it squeezes the claims
+            # into a narrow column and runs off the printed page.
+            vcls = "v t"
     else:
         val = f"{actual:,.3f} {unit}".strip()
     return (f'<tr class="{cls}"><td>{html.escape(claim)}</td>'
-            f'<td class="v">{val}</td></tr>')
+            f'<td class="{vcls}">{val}</td></tr>')
 
 
 def main():
@@ -621,6 +640,7 @@ table.res{{width:100%;border-collapse:collapse;font-size:13px;
   font-family:var(--f-mono);border-top:1px solid var(--rule)}}
 table.res td{{padding:5px 16px;border-bottom:1px solid var(--rule)}}
 table.res td.v{{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}}
+table.res td.t{{white-space:normal;text-align:left;width:40%}}
 tr.ok td:first-child::before{{content:"PASS  ";color:var(--pass)}}
 tr.bad td:first-child::before{{content:"FAIL  ";color:var(--fail)}}
 tr.bad{{background:var(--fail-wash)}}

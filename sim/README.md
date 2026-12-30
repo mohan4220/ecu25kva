@@ -77,11 +77,12 @@ mis-valued.
 
 ## Circuit schematics
 
-Six schematics live in [`docs/handbook/circuits/`](../docs/handbook/circuits/), as SVG
-(scalable, theme-aware) and PNG (fixed dark-on-white, for slides). They are
-generated from `sim/draw_schematics.py`, which mirrors the netlists in
-`sim/blocks/` -- so the picture and the thing that gets simulated cannot drift
-apart. Regenerate with:
+Twenty-eight schematics, one per netlist in `sim/blocks/`, live in
+[`docs/handbook/circuits/`](../docs/handbook/circuits/), as SVG (scalable,
+theme-aware) and PNG (fixed dark-on-white, for slides). They are drawn by
+`sim/draw_schematics.py`, one function per block, written to match the
+netlists. A drawing does not follow a netlist change by itself: when a block
+or the board changes, update its function too. Regenerate with:
 
 ```bash
 .venv/bin/python sim/draw_schematics.py
